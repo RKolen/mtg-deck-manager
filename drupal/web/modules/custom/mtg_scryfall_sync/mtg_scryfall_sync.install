@@ -301,6 +301,27 @@ function mtg_scryfall_sync_schema(): array {
       ],
       'primary key' => ['nid'],
     ],
+    'mtg_price_history' => [
+      'description' => 'Card prices per import that changed them, for price trends.',
+      'fields' => [
+        'nid' => [
+          'description' => 'The mtg_card node ID.',
+          'type' => 'int',
+          'unsigned' => TRUE,
+          'not null' => TRUE,
+        ],
+        'imported' => [
+          'description' => 'Unix time of the import that set these prices.',
+          'type' => 'int',
+          'not null' => TRUE,
+        ],
+        'eur' => $price('Regular EUR price.'),
+        'eur_foil' => $price('Foil EUR price.'),
+        'usd' => $price('Regular USD price.'),
+        'usd_foil' => $price('Foil USD price.'),
+      ],
+      'primary key' => ['nid', 'imported'],
+    ],
     'mtg_card_part' => mtg_scryfall_sync_card_part_schema(),
     'mtg_card_face' => mtg_scryfall_sync_card_face_schema(),
   ];
@@ -348,6 +369,21 @@ function mtg_scryfall_sync_card_face_schema(): array {
     ],
     'primary key' => ['card_name', 'face_index'],
   ];
+}
+
+/**
+ * Creates mtg_price_history and stores the current prices as first points.
+ */
+function mtg_scryfall_sync_update_9009(): string {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('mtg_price_history')) {
+    return 'mtg_price_history already exists.';
+  }
+  $schema->createTable('mtg_price_history', mtg_scryfall_sync_schema()['mtg_price_history']);
+  $state = \Drupal::state();
+  $imported = (int) ($state->get('mtg_scryfall_sync.prices_updated') ?? \Drupal::time()->getRequestTime());
+  \Drupal::service('mtg_scryfall_sync.price_history')->record([], $imported);
+  return 'Created mtg_price_history with the current prices as first points.';
 }
 
 /**

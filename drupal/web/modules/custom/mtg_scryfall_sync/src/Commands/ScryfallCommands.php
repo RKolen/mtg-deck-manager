@@ -516,9 +516,17 @@ class ScryfallCommands extends DrushCommands {
       $this->logger()->error('Price refresh failed: ' . $e->getMessage());
       return;
     }
+    if ($result['changed'] === 0) {
+      $this->output()->writeln(sprintf(
+        'No price changed (%d cards checked). Previous prices kept for the price movers.',
+        $result['updated'],
+      ));
+      return;
+    }
     $this->output()->writeln(sprintf(
-      'Price refresh complete: %d cards written, %d bulk rows unmatched.',
+      'Price refresh complete: %d cards written, %d changed, %d bulk rows unmatched.',
       $result['updated'],
+      $result['changed'],
       $result['skipped'],
     ));
   }

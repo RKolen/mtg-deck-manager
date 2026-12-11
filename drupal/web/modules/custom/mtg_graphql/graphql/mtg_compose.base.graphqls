@@ -431,6 +431,62 @@ type PriceMover {
   changePct: Float!
 }
 
+"A printing's prices as set by one import; they hold until the next point."
+type PricePoint {
+  "Unix time of the import."
+  imported: Int!
+  eur: Float
+  eurFoil: Float
+  usd: Float
+  usdFoil: Float
+}
+
+"Commander Spellbook combos with one card."
+type CardCombos {
+  "False when Commander Spellbook could not be reached."
+  available: Boolean!
+  "Commander Spellbook search page listing every combo with the card."
+  searchUrl: String!
+  "True when the card has more combos than were fetched."
+  hasMore: Boolean!
+  "Most popular first."
+  combos: [CardCombo!]!
+}
+
+"One combo (a Commander Spellbook variant)."
+type CardCombo {
+  id: String!
+  "Commander Spellbook page of this combo."
+  url: String!
+  pieces: [ComboPiece!]!
+  "Cards described by a requirement rather than a name, e.g. a sac outlet."
+  requires: [String!]!
+  "What the combo does, e.g. Infinite mana."
+  results: [String!]!
+  "Setup needed before the steps, one per line."
+  prerequisites: String!
+  "The steps, one per line."
+  steps: String!
+  "Mana needed to start the combo, e.g. {U}{U}{B}."
+  manaNeeded: String!
+  "Color identity letters, e.g. UB."
+  identity: String!
+  "Decks on EDHREC using the combo; null when unknown."
+  popularity: Int
+  commanderLegal: Boolean!
+}
+
+"A named card a combo uses."
+type ComboPiece {
+  name: String!
+  "Zones the card must be in: H hand, B battlefield, G graveyard, L library, E exile, C command zone."
+  zones: [String!]!
+  mustBeCommander: Boolean!
+  imageUri: String
+  "Copies owned, any printing and finish."
+  owned: Int!
+}
+
 "Where the copies of one card are used."
 type CardDeckUsage {
   "Copies owned, any printing and finish."

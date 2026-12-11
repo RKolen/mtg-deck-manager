@@ -1434,6 +1434,80 @@ export async function fetchCardDeckUsage(name: string): Promise<CardDeckUsage> {
   return data.cardDeckUsage;
 }
 
+/** A printing's prices as set by one import; they hold until the next point. */
+export interface PricePoint {
+  /** Unix time of the import. */
+  imported: number;
+  eur: number | null;
+  eurFoil: number | null;
+  usd: number | null;
+  usdFoil: number | null;
+}
+
+/** Price history of one printing (card UUID), oldest first. */
+export async function fetchCardPriceHistory(cardId: string): Promise<PricePoint[]> {
+  const query = gql`
+    query GetCardPriceHistory($cardId: ID!) {
+      cardPriceHistory(cardId: $cardId) { imported eur eurFoil usd usdFoil }
+    }
+  `;
+  const data = await getGraphQLClient().request<{ cardPriceHistory: PricePoint[] }>(query, { cardId });
+  return data.cardPriceHistory;
+}
+
+/** A named card a Commander Spellbook combo uses. */
+export interface ComboPiece {
+  name: string;
+  /** H hand, B battlefield, G graveyard, L library, E exile, C command zone. */
+  zones: string[];
+  mustBeCommander: boolean;
+  imageUri: string | null;
+  /** Copies owned, any printing and finish. */
+  owned: number;
+}
+
+/** One Commander Spellbook combo. */
+export interface CardCombo {
+  id: string;
+  url: string;
+  pieces: ComboPiece[];
+  /** Cards described by a requirement rather than a name. */
+  requires: string[];
+  results: string[];
+  prerequisites: string;
+  steps: string;
+  manaNeeded: string;
+  identity: string;
+  popularity: number | null;
+  commanderLegal: boolean;
+}
+
+/** The most popular combos with a card. */
+export interface CardCombos {
+  /** False when Commander Spellbook could not be reached. */
+  available: boolean;
+  searchUrl: string;
+  /** More combos exist than were fetched. */
+  hasMore: boolean;
+  combos: CardCombo[];
+}
+
+export async function fetchCardCombos(name: string): Promise<CardCombos> {
+  const query = gql`
+    query GetCardCombos($name: String!) {
+      cardCombos(name: $name) {
+        available searchUrl hasMore
+        combos {
+          id url requires results prerequisites steps manaNeeded identity popularity commanderLegal
+          pieces { name zones mustBeCommander imageUri owned }
+        }
+      }
+    }
+  `;
+  const data = await getGraphQLClient().request<{ cardCombos: CardCombos }>(query, { name });
+  return data.cardCombos;
+}
+
 /** A token, emblem or game piece a deck makes, merged across printings. */
 export interface DeckToken {
   /** A printing to show (an owned one when possible); null when none is imported. */

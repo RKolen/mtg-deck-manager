@@ -111,6 +111,12 @@ extend type Query {
   "Which decks use a card (any printing) and how many copies are owned."
   cardDeckUsage(name: String!): CardDeckUsage!
 
+  "Price history of one printing, oldest first: one point per import that changed its prices."
+  cardPriceHistory(cardId: ID!): [PricePoint!]!
+
+  "Most popular Commander Spellbook combos with a card, pieces marked owned."
+  cardCombos(name: String!): CardCombos!
+
   "Every face of a multi-faced card, front first; empty for single-faced cards."
   cardFaces(name: String!): [CardFace!]!
 

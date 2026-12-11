@@ -20,6 +20,8 @@ import {
 import { invalidateInventoryQueries } from '../../services/queryCache';
 import WishlistPanel from '../../components/WishlistPanel';
 import CardDeckUsagePanel from '../../components/CardDeckUsagePanel';
+import CardCombosPanel from '../../components/CardCombosPanel';
+import CardPricePanel from '../../components/CardPricePanel';
 import PrintingSwapDialog, {
   type CollectionSwapMode,
   type PrintingSwapTarget,
@@ -216,7 +218,7 @@ const CardPage: React.FC = () => {
     <main
       style={{
         padding: '1.5rem',
-        maxWidth: 1100,
+        maxWidth: 1600,
         color: 'var(--ink)',
         background: 'var(--bg)',
       }}
@@ -324,8 +326,18 @@ const CardPage: React.FC = () => {
           )}
 
           <WishlistPanel key={displayed.id} cardId={displayed.id} cardTitle={attrs.title} />
-          <CardDeckUsagePanel cardTitle={attrs.title} />
         </div>
+
+        <aside
+          aria-label="Prices, decks and combos"
+          style={{ flex: '1 1 380px', minWidth: 300, maxWidth: 640, color: 'var(--ink)' }}
+        >
+          <CardPricePanel card={displayed} printings={printings} hrefFor={keepDeckContext} />
+          <CardDeckUsagePanel cardTitle={attrs.title} />
+          <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--line)' }}>
+            <CardCombosPanel key={attrs.title} cardTitle={attrs.title} />
+          </div>
+        </aside>
       </div>
 
       <section>

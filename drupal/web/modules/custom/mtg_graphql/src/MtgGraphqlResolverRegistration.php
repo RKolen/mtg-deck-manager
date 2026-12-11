@@ -210,6 +210,37 @@ final class MtgGraphqlResolverRegistration {
       );
     }
 
+    $registry->addFieldResolver('Query', 'cardCombos',
+      $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
+        // Owned counts change with the collection; the API part is cached by
+        // the service itself.
+        $fieldContext->addCacheTags(['node_list:collection_card']);
+        $fieldContext->mergeCacheMaxAge(3600);
+        /** @var \Drupal\mtg_graphql\Service\CardCombos $combos */
+        $combos = \Drupal::service('mtg_graphql.card_combos');
+        return $combos->forCard((string) $args['name']);
+      })
+    );
+    foreach (['available', 'searchUrl', 'hasMore', 'combos'] as $field) {
+      $registry->addFieldResolver('CardCombos', $field,
+        $builder->callback(fn(array $c) => $c[$field])
+      );
+    }
+    $comboFields = [
+      'id', 'url', 'pieces', 'requires', 'results', 'prerequisites', 'steps',
+      'manaNeeded', 'identity', 'popularity', 'commanderLegal',
+    ];
+    foreach ($comboFields as $field) {
+      $registry->addFieldResolver('CardCombo', $field,
+        $builder->callback(fn(array $c) => $c[$field])
+      );
+    }
+    foreach (['name', 'zones', 'mustBeCommander', 'imageUri', 'owned'] as $field) {
+      $registry->addFieldResolver('ComboPiece', $field,
+        $builder->callback(fn(array $p) => $p[$field])
+      );
+    }
+
     $registry->addFieldResolver('Query', 'cardFaces',
       $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
         $fieldContext->addCacheTags([CardFaces::CACHE_TAG]);
@@ -323,6 +354,23 @@ final class MtgGraphqlResolverRegistration {
         return ['since' => $history->snapshotTime(), 'movers' => $rows];
       })
     );
+    $registry->addFieldResolver('Query', 'cardPriceHistory',
+      $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
+        $fieldContext->addCacheTags(['node_list:mtg_card']);
+        $card = \Drupal::service('entity.repository')->loadEntityByUuid('node', (string) $args['cardId']);
+        if (!$card instanceof NodeInterface || $card->bundle() !== 'mtg_card') {
+          return [];
+        }
+        /** @var \Drupal\mtg_scryfall_sync\Service\PriceHistory $history */
+        $history = \Drupal::service('mtg_scryfall_sync.price_history');
+        return $history->forCard((int) $card->id());
+      })
+    );
+    foreach (['imported', 'eur', 'eurFoil', 'usd', 'usdFoil'] as $field) {
+      $registry->addFieldResolver('PricePoint', $field,
+        $builder->callback(fn(array $p) => $p[$field])
+      );
+    }
     $registry->addFieldResolver('PriceMovers', 'since', $builder->callback(fn(array $r) => $r['since']));
     $registry->addFieldResolver('PriceMovers', 'movers', $builder->callback(fn(array $r) => $r['movers']));
     foreach (['card', 'previous', 'current', 'changePct'] as $field) {

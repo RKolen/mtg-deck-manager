@@ -6,14 +6,16 @@ namespace Drupal\mtg_scryfall_sync\Service;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Database\Connection;
+use Drupal\Core\Database\Query\SelectInterface;
 use Drupal\Core\State\StateInterface;
 
 /**
- * Keeps the prices from before the latest import, to show price movers.
+ * Keeps earlier card prices: for price movers and for price trends.
  *
- * Price imports overwrite the price fields in place. Just before an import,
- * snapshot() copies the current prices into mtg_price_previous, so movers()
- * can compare them with the new prices.
+ * Price imports overwrite the price fields in place. Just before an import
+ * that changes prices, snapshot() copies the current prices into
+ * mtg_price_previous, so movers() can compare them with the new prices.
+ * After it, record() adds the changed prices to mtg_price_history.
  */
 final class PriceHistory {
 
@@ -36,6 +38,11 @@ final class PriceHistory {
    * Snapshot table.
    */
   private const TABLE = 'mtg_price_previous';
+
+  /**
+   * Price history table: one row per card per import that changed it.
+   */
+  public const HISTORY_TABLE = 'mtg_price_history';
 
   /**
    * Price field per snapshot column.
@@ -73,14 +80,7 @@ final class PriceHistory {
     if (!$this->database->schema()->tableExists(self::TABLE)) {
       return;
     }
-    $select = $this->database->select('node_field_data', 'n');
-    $select->addField('n', 'nid');
-    foreach (self::COLUMNS as $column => $field) {
-      $select->leftJoin('node__' . $field, $column, "$column.entity_id = n.nid AND $column.deleted = 0");
-      $select->addField($column, $field . '_value', $column);
-    }
-    $select->condition('n.type', 'mtg_card');
-    $select->condition('n.default_langcode', 1);
+    $select = $this->currentPriceSelect();
 
     $transaction = $this->database->startTransaction();
     try {
@@ -99,6 +99,164 @@ final class PriceHistory {
     // that import, not by now.
     $previous = $this->state->get(self::STATE_PRICES_UPDATED) ?? $this->state->get(self::STATE_LAST_SYNC);
     $this->state->set(self::STATE_SNAPSHOT, $previous);
+  }
+
+  /**
+   * Every card's current prices, packed for cheap comparison.
+   *
+   * @return array<int, string>
+   *   "eur|eur_foil|usd|usd_foil" keyed by node ID; empty parts are prices
+   *   without a listing. Use pack() to build the same string for new prices.
+   */
+  public function currentPrices(): array {
+    $prices = [];
+    foreach ($this->currentPriceSelect()->execute() as $row) {
+      $prices[(int) $row->nid] = self::pack([
+        $row->eur, $row->eur_foil, $row->usd, $row->usd_foil,
+      ]);
+    }
+    return $prices;
+  }
+
+  /**
+   * Packs four prices like currentPrices() does.
+   *
+   * @param array<int, string|float|null> $prices
+   *   EUR, EUR foil, USD and USD foil, NULL for no listing.
+   */
+  public static function pack(array $prices): string {
+    return implode('|', array_map(
+      static fn($p): string => $p === NULL || $p === '' ? '' : number_format((float) $p, 2, '.', ''),
+      $prices,
+    ));
+  }
+
+  /**
+   * Adds the current prices of cards to the price history.
+   *
+   * Only changes are stored: call it with the cards whose prices an import
+   * changed. Cards with no history yet get their first point too, so every
+   * card has one after any import.
+   *
+   * @param int[] $nids
+   *   Cards whose prices changed.
+   * @param int $time
+   *   When the prices were imported.
+   */
+  public function record(array $nids, int $time): void {
+    if (!$this->database->schema()->tableExists(self::HISTORY_TABLE)) {
+      return;
+    }
+    $fields = array_merge(['nid', 'imported'], array_keys(self::COLUMNS));
+    foreach (array_chunk(array_values(array_unique($nids)), 5000) as $chunk) {
+      // A second import on one second would clash on the primary key.
+      $this->database->delete(self::HISTORY_TABLE)
+        ->condition('nid', $chunk, 'IN')
+        ->condition('imported', $time)
+        ->execute();
+      $select = $this->currentPriceSelect();
+      $select->addExpression((string) $time, 'imported');
+      $select->condition('n.nid', $chunk, 'IN');
+      $this->database->insert(self::HISTORY_TABLE)
+        ->fields($fields)
+        ->from($this->historyColumns($select))
+        ->execute();
+    }
+
+    $select = $this->currentPriceSelect();
+    $select->addExpression((string) $time, 'imported');
+    $select->leftJoin(self::HISTORY_TABLE, 'h', 'h.nid = n.nid');
+    $select->isNull('h.nid');
+    $this->database->insert(self::HISTORY_TABLE)
+      ->fields($fields)
+      ->from($this->historyColumns($select))
+      ->execute();
+  }
+
+  /**
+   * Cards whose current prices differ from the snapshot.
+   *
+   * For imports that save nodes (the full sync) and so cannot tell which
+   * prices they changed. Cards missing from the snapshot count as changed.
+   *
+   * @return int[]
+   *   Node IDs.
+   */
+  public function changedSinceSnapshot(): array {
+    if (!$this->database->schema()->tableExists(self::TABLE)) {
+      return [];
+    }
+    $select = $this->currentPriceSelect();
+    $select->leftJoin(self::TABLE, 'p', 'p.nid = n.nid');
+    $different = [];
+    foreach (array_keys(self::COLUMNS) as $column) {
+      $different[] = "NOT ($column.{$this->fieldColumn($column)} <=> p.$column)";
+    }
+    $select->where('p.nid IS NULL OR ' . implode(' OR ', $different));
+    return array_map('intval', $select->execute()->fetchCol());
+  }
+
+  /**
+   * Value column of a price field, e.g. field_price_eur_value.
+   */
+  private function fieldColumn(string $column): string {
+    return self::COLUMNS[$column] . '_value';
+  }
+
+  /**
+   * A card's price history, oldest first.
+   *
+   * @return array<int, array{imported: int, eur: float|null, eurFoil: float|null, usd: float|null, usdFoil: float|null}>
+   *   One point per import that changed the card's prices.
+   */
+  public function forCard(int $nid): array {
+    if (!$this->database->schema()->tableExists(self::HISTORY_TABLE)) {
+      return [];
+    }
+    $rows = $this->database->select(self::HISTORY_TABLE, 'h')
+      ->fields('h', ['imported', 'eur', 'eur_foil', 'usd', 'usd_foil'])
+      ->condition('nid', $nid)
+      ->orderBy('imported')
+      ->execute();
+    $float = static fn($v): ?float => $v === NULL ? NULL : (float) $v;
+    $points = [];
+    foreach ($rows as $row) {
+      $points[] = [
+        'imported' => (int) $row->imported,
+        'eur' => $float($row->eur),
+        'eurFoil' => $float($row->eur_foil),
+        'usd' => $float($row->usd),
+        'usdFoil' => $float($row->usd_foil),
+      ];
+    }
+    return $points;
+  }
+
+  /**
+   * Selects every card's current prices: nid, eur, eur_foil, usd, usd_foil.
+   */
+  private function currentPriceSelect(): SelectInterface {
+    $select = $this->database->select('node_field_data', 'n');
+    $select->addField('n', 'nid');
+    foreach (self::COLUMNS as $column => $field) {
+      $select->leftJoin('node__' . $field, $column, "$column.entity_id = n.nid AND $column.deleted = 0");
+      $select->addField($column, $field . '_value', $column);
+    }
+    $select->condition('n.type', 'mtg_card');
+    $select->condition('n.default_langcode', 1);
+    return $select;
+  }
+
+  /**
+   * Orders a current-price select's columns like the history table's fields.
+   *
+   * INSERT ... SELECT matches columns by position, and addExpression() puts
+   * the import time after the price fields.
+   */
+  private function historyColumns(SelectInterface $select): SelectInterface {
+    $outer = $this->database->select($select, 's');
+    $outer->fields('s', array_merge(['nid', 'imported'], array_keys(self::COLUMNS)));
+    return $outer;
   }
 
   /**

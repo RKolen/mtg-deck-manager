@@ -411,6 +411,7 @@ class ScryfallImporter {
   public function finalise(): void {
     $this->state->set('mtg_scryfall_sync.last_sync', $this->time->getRequestTime());
     $this->priceHistory->markUpdated();
+    $this->priceHistory->record($this->priceHistory->changedSinceSnapshot(), $this->time->getRequestTime());
     $this->state->set('mtg_scryfall_sync.sync_requested', FALSE);
     $this->loggerFactory->get('mtg_scryfall_sync')->info('Scryfall sync finalised.');
   }
@@ -1171,8 +1172,12 @@ class ScryfallImporter {
    * the file, which takes minutes instead of the hours a full sync needs.
    * Cards missing from the file keep their current prices.
    *
-   * @return array{updated: int, skipped: int}
-   *   updated: cards written; skipped: bulk rows with no matching node.
+   * When no price changed (e.g. the same bulk file twice), nothing is
+   * written, so the price movers keep comparing with the last real change.
+   *
+   * @return array{updated: int, skipped: int, changed: int}
+   *   updated: cards in the file; skipped: bulk rows with no matching node;
+   *   changed: cards whose prices changed.
    *
    * @throws \RuntimeException
    *   When the bulk data file is missing or cannot be read.
@@ -1181,10 +1186,10 @@ class ScryfallImporter {
     if (!$this->dataFileExists()) {
       throw new \RuntimeException('Scryfall data file not found. Run downloadBulkData() first.');
     }
-    // Keep the old prices for the price movers ticker.
-    $this->priceHistory->snapshot();
     $nodes = $this->scryfallNodeMap();
+    $current = $this->priceHistory->currentPrices();
     $rows = array_fill_keys(array_values(self::PRICE_FIELDS), []);
+    $changed = [];
     $updated = 0;
     $skipped = 0;
 
@@ -1196,8 +1201,16 @@ class ScryfallImporter {
       }
       $node = $nodes[$scryfall_id];
       $prices = is_array($card['prices'] ?? NULL) ? $card['prices'] : [];
+      $values = [];
       foreach (self::PRICE_FIELDS as $key => $field) {
-        $value = $this->scryfallPrice($prices, $key);
+        $values[$key] = $this->scryfallPrice($prices, $key);
+      }
+      $packed = PriceHistory::pack([$values['eur'], $values['eur_foil'], $values['usd'], $values['usd_foil']]);
+      if (($current[$node['entity_id']] ?? NULL) !== $packed) {
+        $changed[] = $node['entity_id'];
+      }
+      foreach (self::PRICE_FIELDS as $key => $field) {
+        $value = $values[$key];
         if ($value === NULL) {
           continue;
         }
@@ -1213,6 +1226,18 @@ class ScryfallImporter {
       }
       $updated++;
     }
+    unset($current);
+
+    if ($changed === []) {
+      $this->loggerFactory->get('mtg_scryfall_sync')->info(
+        'Price refresh: no price changed (@updated cards checked); previous prices kept for price movers.',
+        ['@updated' => $updated],
+      );
+      return ['updated' => $updated, 'skipped' => $skipped, 'changed' => 0];
+    }
+
+    // Keep the old prices for the price movers ticker.
+    $this->priceHistory->snapshot();
 
     // Data tables are keyed by entity, revision tables by the current revision
     // only, so older revisions keep the prices they had.
@@ -1231,12 +1256,13 @@ class ScryfallImporter {
     $this->entityCache->deleteAll();
     $this->cacheTagsInvalidator->invalidateTags(['node_list:mtg_card']);
     $this->priceHistory->markUpdated();
+    $this->priceHistory->record($changed, $this->time->getRequestTime());
 
     $this->loggerFactory->get('mtg_scryfall_sync')->info(
-      'Price refresh: @updated cards written, @skipped bulk rows unmatched.',
-      ['@updated' => $updated, '@skipped' => $skipped],
+      'Price refresh: @updated cards written, @changed changed, @skipped bulk rows unmatched.',
+      ['@updated' => $updated, '@changed' => count($changed), '@skipped' => $skipped],
     );
-    return ['updated' => $updated, 'skipped' => $skipped];
+    return ['updated' => $updated, 'skipped' => $skipped, 'changed' => count($changed)];
   }
 
   /**

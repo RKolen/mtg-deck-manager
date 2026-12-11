@@ -45,6 +45,14 @@ services:
       - '@database'
       - '@mtg_scryfall_sync.card_parts'
 
+  mtg_graphql.card_combos:
+    class: Drupal\mtg_graphql\Service\CardCombos
+    arguments:
+      - '@http_client'
+      - '@cache.default'
+      - '@database'
+      - '@datetime.time'
+
   mtg_graphql.collection_reader:
     class: Drupal\mtg_graphql\Service\CollectionReader
     arguments:
