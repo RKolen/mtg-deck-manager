@@ -40,17 +40,38 @@ final class CardCombos {
   private const SCRYFALL_MAX_PAGES = 6;
 
   /**
-   * Deck formats whose legality is checked for suggested cards.
+   * Scryfall legality keys by deck format, normalised to lowercase letters.
+   *
+   * Formats Scryfall does not track (Other, Old School, Canadian Highlander,
+   * Peasant) are missing, so their cards are not checked. Scryfall's tlr
+   * key already applies the Tiny Leaders mana value limit.
    */
-  private const CHECKED_FORMATS = [
-    'standard',
-    'pioneer',
-    'modern',
-    'legacy',
-    'vintage',
-    'pauper',
-    'commander',
-    'premodern',
+  private const LEGALITY_KEYS = [
+    'standard' => 'standard',
+    'pioneer' => 'pioneer',
+    'modern' => 'modern',
+    'legacy' => 'legacy',
+    'vintage' => 'vintage',
+    'pauper' => 'pauper',
+    'historic' => 'historic',
+    'timeless' => 'timeless',
+    'alchemy' => 'alchemy',
+    'premodern' => 'premodern',
+    'pennydreadful' => 'penny',
+    'commander' => 'commander',
+    'edh' => 'commander',
+    'duelcommander' => 'duel',
+    'brawl' => 'brawl',
+    'historicbrawl' => 'brawl',
+    'standardbrawl' => 'standardbrawl',
+    'paupercommander' => 'paupercommander',
+    'oathbreaker' => 'oathbreaker',
+    'predh' => 'predh',
+    'gladiator' => 'gladiator',
+    'tinyleaders' => 'tlr',
+    'tinyleader' => 'tlr',
+    'tinyleadersreborn' => 'tlr',
+    'tlr' => 'tlr',
   ];
 
   /**
@@ -212,15 +233,34 @@ final class CardCombos {
     }
     $result['identity'] = $found['identity'];
 
-    $legalKey = str_replace(' ', '', mb_strtolower($deck['format']));
+    $legalKey = self::legalityKey($deck['format']);
     $inDeck = array_fill_keys(array_map('mb_strtolower', array_merge($deck['commanders'], $deck['main'])), TRUE);
     $inMaybe = array_fill_keys(array_map('mb_strtolower', $deck['maybe']), TRUE);
+    // Commander Spellbook only knows a few formats, so every named piece is
+    // also checked against the card's own legality.
+    $legality = $legalKey === NULL ? [] : $this->cardLegality(array_merge(...array_map(
+      fn(array $c): array => array_column($c['pieces'], 'name'),
+      array_merge(...array_map(fn(string $g): array => $found[$g], self::DECK_GROUPS)),
+    )));
+    $isLegal = function (array $combo) use ($legalKey, $legality): bool {
+      if ($legalKey === NULL) {
+        return TRUE;
+      }
+      if (in_array($legalKey, $combo['knownFormats'], TRUE) && !in_array($legalKey, $combo['legalIn'], TRUE)) {
+        return FALSE;
+      }
+      foreach ($combo['pieces'] as $piece) {
+        $legal = $legality[mb_strtolower($piece['name'])] ?? NULL;
+        // A card missing from the database is not judged.
+        if ($legal !== NULL && !in_array($legalKey, $legal, TRUE)) {
+          return FALSE;
+        }
+      }
+      return TRUE;
+    };
     $groups = [];
     foreach (self::DECK_GROUPS as $group) {
-      $groups[$group] = array_values(array_filter(
-        $found[$group],
-        fn(array $c): bool => !in_array($legalKey, $c['knownFormats'], TRUE) || in_array($legalKey, $c['legalIn'], TRUE),
-      ));
+      $groups[$group] = array_values(array_filter($found[$group], $isLegal));
     }
     $owned = $this->ownedByTitle(array_merge(...array_map(
       fn(array $c): array => array_column($c['pieces'], 'name'),
@@ -326,18 +366,17 @@ final class CardCombos {
    *   From ownedCardColors().
    * @param string[] $identity
    *   The deck's color letters; C for colorless.
-   * @param string $format
-   *   The deck's format as a legality key, e.g. pauper; formats Scryfall
-   *   does not track (Tiny Leaders, Other) are not checked.
+   * @param string|null $format
+   *   The deck's Scryfall legality key, e.g. pauper; NULL for formats
+   *   Scryfall does not track, which are not checked.
    *
    * @return array<int, array{name: string, owned: int, producedMana: string[]}>
    *   Sorted by name.
    */
-  private function ownedFitting(array $fits, array $ownedCards, array $identity, string $format): array {
-    $checkFormat = in_array($format, self::CHECKED_FORMATS, TRUE);
+  private function ownedFitting(array $fits, array $ownedCards, array $identity, ?string $format): array {
     $matches = [];
     foreach (array_intersect_key($ownedCards, $fits) as $card) {
-      if ($checkFormat && !in_array($format, $card['legal'], TRUE)) {
+      if ($format !== NULL && !in_array($format, $card['legal'], TRUE)) {
         continue;
       }
       if (array_diff($card['identity'], $identity) === []) {
@@ -350,6 +389,50 @@ final class CardCombos {
     }
     usort($matches, fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
     return $matches;
+  }
+
+  /**
+   * The Scryfall legality key for a deck format.
+   *
+   * @param string $format
+   *   The deck's format name, e.g. Tiny Leaders.
+   *
+   * @return string|null
+   *   The key, e.g. tlr; NULL when Scryfall does not track the format.
+   */
+  public static function legalityKey(string $format): ?string {
+    $normalized = preg_replace('/[^a-z]/', '', mb_strtolower($format)) ?? '';
+    return self::LEGALITY_KEYS[$normalized] ?? NULL;
+  }
+
+  /**
+   * The formats some cards are legal in.
+   *
+   * @param string[] $titles
+   *   Card titles.
+   *
+   * @return array<string, string[]>
+   *   Legality keys by lowercased title, joined over every printing so a
+   *   printing without legality data does not hide the others. Cards with
+   *   no legality at all are left out.
+   */
+  private function cardLegality(array $titles): array {
+    $titles = array_values(array_unique($titles));
+    if ($titles === []) {
+      return [];
+    }
+    $legal = [];
+    $rows = $this->database->query(
+      "SELECT DISTINCT c.title, v.field_legal_formats_value AS value
+       FROM {node__field_legal_formats} v
+       INNER JOIN {node_field_data} c ON c.nid = v.entity_id AND c.type = 'mtg_card'
+       WHERE c.title IN (:titles[])",
+      [':titles[]' => $titles],
+    );
+    foreach ($rows as $row) {
+      $legal[mb_strtolower((string) $row->title)][] = (string) $row->value;
+    }
+    return $legal;
   }
 
   /**
