@@ -7,10 +7,10 @@ import {
   type GenCard,
   type GeneratorInput,
 } from './deckGenerator';
-import { templateById } from './deckTemplates';
+import { buildTemplate, roleQuota } from './deckTemplates';
 import { RuleBasedFitScorer, creatureTypes, seedThemes } from './fitScore';
 
-const TEMPLATE = templateById('commander-default');
+const TEMPLATE = buildTemplate('commander', 'balanced');
 
 let nextId = 0;
 function card(title: string, overrides: Partial<GenCard> = {}): GenCard {
@@ -59,6 +59,7 @@ function input(overrides: Partial<GeneratorInput> = {}): GeneratorInput {
   return {
     template: TEMPLATE,
     commander: COMMANDER,
+    identity: COMMANDER.colorIdentity,
     pool: p,
     fit: new RuleBasedFitScorer().scoreSync(COMMANDER, p),
     spellCount: 62,
@@ -118,8 +119,9 @@ describe('generateDeck', () => {
 
   it('meets role minimums and respects maximums', () => {
     const deck = generateDeck(input());
-    for (const [role, quota] of Object.entries(TEMPLATE.roles)) {
-      const count = deck.roleCounts[role as keyof typeof deck.roleCounts];
+    for (const role of Object.keys(TEMPLATE.roles) as (keyof typeof deck.roleCounts)[]) {
+      const quota = roleQuota(TEMPLATE, role, 62);
+      const count = deck.roleCounts[role];
       expect(count).toBeGreaterThanOrEqual(quota!.min);
       expect(count).toBeLessThanOrEqual(quota!.max);
     }

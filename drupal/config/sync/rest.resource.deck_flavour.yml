@@ -1,0 +1,20 @@
+uuid: c46ce86f-7e20-4c0f-bb6c-7db01c945675
+langcode: en
+status: true
+dependencies:
+  module:
+    - basic_auth
+    - mtg_card_suggestions
+    - serialization
+    - user
+id: deck_flavour
+plugin_id: deck_flavour
+granularity: resource
+configuration:
+  methods:
+    - POST
+  formats:
+    - json
+  authentication:
+    - cookie
+    - basic_auth

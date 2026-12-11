@@ -790,6 +790,30 @@ describe('cardbase mode', () => {
     expect(manaSettingsDiff({ keepLands: ['Karakas', 'Karakas'] })).toEqual({ keepLands: ['Karakas'] });
   });
 
+  it('counts a utility land as a source of the colours the deck says it makes', () => {
+    const currentLands = [
+      { land: land('Lake of the Dead'), quantity: 1 },
+      { land: customLand('Swamp', 'Basic Land — Swamp', '({T}: Add {B}.)', ['B']), quantity: 16 },
+    ];
+    const spells = [spell('Dark Ritual', '{B}', 1, 20), spell('Fatty', '{5}', 5, 16)];
+    const before = simple(spells, ['B'], { currentLands });
+    const after = simple(spells, ['B'], { currentLands, settings: { landColors: { 'Lake of the Dead': ['B'] } } });
+    const black = (p: typeof before) => p.targets.find(t => t.color === 'B')!.current;
+    expect(black(after)).toBe(black(before) + 1);
+    // Still a kept utility land.
+    const lake = after.picks.find(p => p.option.land.title === 'Lake of the Dead');
+    expect(lake?.kept).toBe(true);
+    expect(lake?.profile.kind).toBe('utility');
+  });
+
+  it('stores land colours sorted, valid colours only, and drops empty ones', () => {
+    const saved = { landColors: { 'Yavimaya, Cradle of Growth': ['G'], 'Lake of the Dead': ['B', 'X'], Nowhere: [] } };
+    expect(manaSettingsDiff(saved as never)).toEqual({
+      landColors: { 'Lake of the Dead': ['B'], 'Yavimaya, Cradle of Growth': ['G'] },
+    });
+    expect(manaSettingsDiff({ landColors: {} })).toBeNull();
+  });
+
   it('marks lands that do more than make mana', () => {
     expect(landProfile(land('Temple of Enlightenment'), ['W', 'U'], false).upside).toBe(true);
     expect(landProfile(land('Academy Ruins'), ['U'], false).upside).toBe(true);

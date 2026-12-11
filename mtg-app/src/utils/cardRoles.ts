@@ -6,13 +6,14 @@
  * A card can have several roles, or none (then it only counts for synergy).
  */
 
-export type CardRole = 'ramp' | 'draw' | 'removal' | 'wipe' | 'threat' | 'finisher';
+export type CardRole = 'ramp' | 'draw' | 'tutor' | 'removal' | 'wipe' | 'threat' | 'finisher';
 
-export const CARD_ROLES: CardRole[] = ['ramp', 'draw', 'removal', 'wipe', 'threat', 'finisher'];
+export const CARD_ROLES: CardRole[] = ['ramp', 'draw', 'tutor', 'removal', 'wipe', 'threat', 'finisher'];
 
 export const CARD_ROLE_LABEL: Record<CardRole, string> = {
   ramp: 'Ramp',
   draw: 'Card draw',
+  tutor: 'Tutor',
   removal: 'Removal / interaction',
   wipe: 'Board wipe',
   threat: 'Threat',
@@ -72,6 +73,19 @@ const WIPE_PATTERNS: RegExp[] = [
   /\beach player sacrifices (?:all|\w+) (?:creatures|permanents)/,
 ];
 
+/** "Search your library for X card": a tutor unless X is a land. */
+const TUTOR_SEARCH = /search your library for ([^.]*?)\bcards?\b/g;
+const LAND_SEARCH = /\b(?:lands?|plains|island|swamp|mountain|forest|basic)\b/;
+
+function isTutor(text: string): boolean {
+  for (const m of text.matchAll(TUTOR_SEARCH)) {
+    if (!LAND_SEARCH.test(m[1] ?? '')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const FINISHER_PATTERNS: RegExp[] = [
   /\byou win the game\b/,
   /\beach opponent loses (?:\d+|x|half)/,
@@ -114,6 +128,9 @@ export function cardRoles(card: RoleCard): CardRole[] {
   }
   if (DRAW_PATTERNS.some(p => p.test(text))) {
     roles.add('draw');
+  }
+  if (isTutor(text)) {
+    roles.add('tutor');
   }
   if (WIPE_PATTERNS.some(p => p.test(text))) {
     roles.add('wipe');

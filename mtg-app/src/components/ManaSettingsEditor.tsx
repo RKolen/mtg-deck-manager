@@ -98,6 +98,18 @@ const ManaSettingsEditor: React.FC<ManaSettingsEditorProps> = ({
     onChange({ ...draft, minBasics: { ...full.minBasics, [color]: n } });
   }
 
+  function setLandColor(title: string, color: MtgColor, on: boolean): void {
+    const current = full.landColors[title] ?? [];
+    const next = on ? [...current.filter(c => c !== color), color] : current.filter(c => c !== color);
+    const landColors = { ...full.landColors };
+    if (next.length > 0) {
+      landColors[title] = next;
+    } else {
+      delete landColors[title];
+    }
+    onChange({ ...draft, landColors });
+  }
+
   function setOverride(title: string, change: Partial<CardOverride>): void {
     onChange({ ...draft, cards: { ...overrides, [title]: { ...(overrides[title] ?? {}), ...change } } });
   }
@@ -250,6 +262,38 @@ const ManaSettingsEditor: React.FC<ManaSettingsEditorProps> = ({
               </label>
             ))}
           </div>
+        </>
+      )}
+
+      {deckLands.length > 0 && (
+        <>
+          <h4 style={{ margin: '0.75rem 0 0.25rem' }}>Colours a land really makes</h4>
+          <p className="dim" style={{ margin: '0 0 0.25rem' }}>
+            For lands whose mana the suggestion cannot read: Lake of the Dead, Serra&apos;s Sanctum, or
+            Urborg and Yavimaya, which turn every land into a Swamp or Forest. A ticked colour counts the
+            land as a full source of it.
+          </p>
+          <table style={{ borderCollapse: 'collapse' }}>
+            <tbody>
+              {deckLands.map(title => (
+                <tr key={title} style={ROW}>
+                  <td style={CELL}>{title}</td>
+                  {deckColors.map(color => (
+                    <td key={color} style={CELL}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={(full.landColors[title] ?? []).includes(color)}
+                          onChange={e => setLandColor(title, color, e.target.checked)}
+                        />{' '}
+                        {COLOR_LABEL[color]}
+                      </label>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       )}
 

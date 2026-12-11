@@ -1,0 +1,13 @@
+id: deck_flavour
+plugin_id: deck_flavour
+plugin_label: 'MTG Deck Flavour'
+status: true
+granularity: resource
+configuration:
+  methods:
+    - POST
+  formats:
+    - json
+  authentication:
+    - cookie
+    - basic_auth

@@ -5,7 +5,8 @@
 
 import { poolCardAvailable } from '../services/drupalApi';
 import type { MtgCardAttributes, PoolCard } from '../types/drupal';
-import { getOracleText } from './deckAnalysis';
+import { getOracleText, maxCopiesForCard } from './deckAnalysis';
+import { bestPrice, type Currency } from './prices';
 import type { GenCard } from './deckGenerator';
 import type { LandInfo, LandOption } from './landBase';
 
@@ -42,13 +43,27 @@ export function toLandOption(
   };
 }
 
-export function toGenCard(p: PoolCard, includeUsed: boolean): GenCard {
+/** Format and price context for generator cards. */
+export interface GenCardContext {
+  /** Deck format label, for the per-card copy limit (restricted list). */
+  format?: string | null;
+  currency?: Currency;
+  usdToEur?: number | null;
+}
+
+export function toGenCard(p: PoolCard, includeUsed: boolean, ctx: GenCardContext = {}): GenCard {
   const a = p.card.attributes;
+  const oracleText = getOracleText(a);
   return {
+    owned: Math.max(0, p.owned - p.trade),
+    maxCopies: ctx.format != null
+      ? maxCopiesForCard(a.field_type_line ?? '', oracleText, ctx.format, a.field_restricted_formats ?? [])
+      : undefined,
+    price: ctx.currency != null ? bestPrice(a, ctx.currency, false, ctx.usdToEur ?? null) : null,
     id: p.card.id,
     title: a.title,
     typeLine: a.field_type_line ?? '',
-    oracleText: getOracleText(a),
+    oracleText,
     cmc: a.field_cmc ?? 0,
     isManaProducer: a.field_is_mana_producer === true,
     power: a.field_power ?? null,

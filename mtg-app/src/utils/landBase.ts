@@ -146,6 +146,14 @@ export interface ManaSettings {
    * planner cannot read from the card text.
    */
   keepLands: string[];
+  /**
+   * Colours a land really makes in this deck, keyed by land title, for lands
+   * the text reading misses: Lake of the Dead (its enter condition hides the
+   * mana), Serra's Sanctum, or Urborg and Yavimaya (they turn every land into
+   * a Swamp or Forest). Such a land counts as a source of these colours and
+   * stays a kept utility land.
+   */
+  landColors: Record<string, MtgColor[]>;
   /** The deck's chosen land count, or null for the formula. */
   landCount: number | null;
 }
@@ -184,6 +192,7 @@ export const DEFAULT_MANA_SETTINGS: ManaSettings = {
   includeSideboard: false,
   cards: {},
   keepLands: [],
+  landColors: {},
   landCount: null,
 };
 
@@ -222,6 +231,16 @@ export function resolveManaSettings(saved: Partial<ManaSettings> | null | undefi
   }
   if (Array.isArray(saved?.keepLands)) {
     result.keepLands = saved.keepLands.filter((t): t is string => typeof t === 'string' && t !== '');
+  }
+  result.landColors = {};
+  const landColors: unknown = saved?.landColors;
+  if (landColors != null && typeof landColors === 'object' && !Array.isArray(landColors)) {
+    for (const [title, list] of Object.entries(landColors as Record<string, unknown>)) {
+      const valid = Array.isArray(list) ? ALL_COLORS.filter(c => list.includes(c)) : [];
+      if (title !== '' && valid.length > 0) {
+        result.landColors[title] = valid;
+      }
+    }
   }
   if (typeof saved?.landCount === 'number' && saved.landCount > 0) {
     result.landCount = Math.round(saved.landCount);
@@ -280,6 +299,10 @@ export function manaSettingsDiff(settings: Partial<ManaSettings>): Partial<ManaS
   }
   if (full.keepLands.length > 0) {
     diff.keepLands = [...new Set(full.keepLands)].sort((a, b) => a.localeCompare(b));
+  }
+  if (Object.keys(full.landColors).length > 0) {
+    diff.landColors = Object.fromEntries(Object.keys(full.landColors).sort((a, b) => a.localeCompare(b))
+      .map(title => [title, full.landColors[title]!]));
   }
   if (full.landCount != null) {
     diff.landCount = full.landCount;
@@ -794,6 +817,24 @@ function hasUpside(text: string): boolean {
 }
 
 /** Classifies a land for a deck playing the given colours. */
+/**
+ * Applies the deck's landColors setting: the land counts as a full source of
+ * those colours (within the deck's colours). A utility land stays utility, so
+ * the plan keeps it.
+ */
+export function applyLandColors(
+  profile: LandProfile,
+  title: string,
+  deckColors: MtgColor[],
+  settings: Pick<ManaSettings, 'landColors'>,
+): LandProfile {
+  const given = settings.landColors[title];
+  if (given == null || given.length === 0 || profile.fetch != null) {
+    return profile;
+  }
+  return { ...profile, colors: deckColors.filter(c => given.includes(c)), costed: false };
+}
+
 export function landProfile(land: LandInfo, deckColors: MtgColor[], commanderFormat: boolean): LandProfile {
   const text = land.oracleText.toLowerCase();
   const isBasic = /\bbasic\b/i.test(land.typeLine);
@@ -1651,7 +1692,7 @@ export function planLandBase(input: LandBaseInput): LandBasePlan {
   // Utility lands already in the deck stay.
   const currentProfiled = input.currentLands.map(cl => ({
     ...cl,
-    profile: landProfile(cl.land, colors, input.commanderFormat),
+    profile: applyLandColors(landProfile(cl.land, colors, input.commanderFormat), cl.land.title, colors, settings),
   }));
   const picks = new Map<string, LandPick>();
   let slots = landCount;
@@ -1710,7 +1751,10 @@ export function planLandBase(input: LandBaseInput): LandBasePlan {
   const candidates = [
     ...colors.map(basicOption),
     ...options.filter(o => !/\bbasic\b/i.test(o.land.typeLine) && !isMdfcLand(o.land)),
-  ].map(option => ({ option, profile: landProfile(option.land, colors, input.commanderFormat) }))
+  ].map(option => ({
+    option,
+    profile: applyLandColors(landProfile(option.land, colors, input.commanderFormat), option.land.title, colors, settings),
+  }))
     .filter(c => c.profile.colors.length > 0 || c.profile.fetch != null);
 
   const count = (lands: Placed[]): Sources => countSources(lands, colors, sets, maxPips, settings);

@@ -161,7 +161,10 @@ final class DeckBuildPool {
   }
 
   /**
-   * Keeps only cards legal in the given format.
+   * Keeps only cards playable in the given format: legal or restricted.
+   *
+   * Restricted cards (Vintage) may be played as a single copy; the frontend
+   * applies that limit from field_restricted_formats.
    */
   private function applyLegality(SelectInterface $query, string $legalIn): void {
     if ($legalIn === '') {
@@ -170,7 +173,12 @@ final class DeckBuildPool {
     $legal = $this->database->select('node__field_legal_formats', 'lf')
       ->fields('lf', ['entity_id'])
       ->condition('lf.field_legal_formats_value', $legalIn);
-    $query->condition('c.nid', $legal, 'IN');
+    $restricted = $this->database->select('node__field_restricted_formats', 'rf')
+      ->fields('rf', ['entity_id'])
+      ->condition('rf.field_restricted_formats_value', $legalIn);
+    $query->condition($query->orConditionGroup()
+      ->condition('c.nid', $legal, 'IN')
+      ->condition('c.nid', $restricted, 'IN'));
   }
 
   /**
