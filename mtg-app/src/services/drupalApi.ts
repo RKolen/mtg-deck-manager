@@ -1464,6 +1464,70 @@ export interface ComboPiece {
   imageUri: string | null;
   /** Copies owned, any printing and finish. */
   owned: number;
+  /** In the deck's commanders or main deck; null outside deck combos. */
+  inDeck?: boolean | null;
+  /** On the deck's maybeboard; null outside deck combos. */
+  inMaybe?: boolean | null;
+}
+
+/** Commander Spellbook combos for a deck list. */
+export interface DeckCombos {
+  /** False when Commander Spellbook could not be reached. */
+  available: boolean;
+  /** The deck's color identity, e.g. GUR. */
+  identity: string;
+  /** Every piece is in the deck. */
+  included: CardCombo[];
+  /** One piece is missing; it fits the deck's colors. */
+  almostIncluded: CardCombo[];
+  /** One piece is missing and it is outside the deck's colors. */
+  almostIncludedByAddingColors: CardCombo[];
+}
+
+export async function fetchDeckCombos(deckId: string): Promise<DeckCombos> {
+  const combo = `
+    id url requires results prerequisites steps manaNeeded identity popularity commanderLegal
+          requirements {
+            name scryfallQuery deckMatches
+            deckMatchCards { name owned producedMana }
+            ownedMatches { name owned producedMana }
+          }
+    pieces { name zones mustBeCommander imageUri owned inDeck inMaybe }
+  `;
+  const query = gql`
+    query GetDeckCombos($deckId: ID!) {
+      deckCombos(deckId: $deckId) {
+        available identity
+        included { ${combo} }
+        almostIncluded { ${combo} }
+        almostIncludedByAddingColors { ${combo} }
+      }
+    }
+  `;
+  const data = await getGraphQLClient().request<{ deckCombos: DeckCombos }>(query, { deckId });
+  return data.deckCombos;
+}
+
+/** A combo piece described rather than named, e.g. Artifact castable for {0}. */
+export interface ComboRequirement {
+  name: string;
+  /** Scryfall search for cards that fit; empty when unknown. */
+  scryfallQuery: string;
+  /** Deck cards that fit (deck combos only); null when unknown or outside a deck. */
+  deckMatches: string[] | null;
+  /** The same deck cards, with the mana they make (deck combos only). */
+  deckMatchCards?: FittingCard[] | null;
+  /** Owned cards outside the deck that fit, within its colors and format (deck combos only). */
+  ownedMatches?: FittingCard[] | null;
+}
+
+/** A card that fits a described combo piece. */
+export interface FittingCard {
+  name: string;
+  /** Copies owned, any printing and finish. */
+  owned: number;
+  /** Color letters of the mana it makes, e.g. G, U; empty for none or colorless. */
+  producedMana: string[];
 }
 
 /** One Commander Spellbook combo. */
@@ -1473,6 +1537,8 @@ export interface CardCombo {
   pieces: ComboPiece[];
   /** Cards described by a requirement rather than a name. */
   requires: string[];
+  /** The same described pieces, with the search that finds fitting cards. */
+  requirements: ComboRequirement[];
   results: string[];
   prerequisites: string;
   steps: string;
@@ -1499,6 +1565,7 @@ export async function fetchCardCombos(name: string): Promise<CardCombos> {
         available searchUrl hasMore
         combos {
           id url requires results prerequisites steps manaNeeded identity popularity commanderLegal
+          requirements { name scryfallQuery deckMatches }
           pieces { name zones mustBeCommander imageUri owned }
         }
       }

@@ -95,6 +95,11 @@ class ScryfallImporter {
   private const STATE_BYTE_OFFSET = 'mtg_scryfall_sync.import_byte_offset';
 
   /**
+   * Cards whose legality rows are written per batch, to limit memory.
+   */
+  private const LEGALITY_BATCH = 2000;
+
+  /**
    * Layouts that should be skipped during import.
    *
    * Art Series cards are art prints, not game pieces.
@@ -911,25 +916,10 @@ class ScryfallImporter {
       throw new \RuntimeException('Scryfall data file not found. Run downloadBulkData() first.');
     }
 
-    $nodes = [];
-    $result = $this->database->query(
-      'SELECT n.nid, n.vid, n.langcode, s.field_scryfall_id_value
-       FROM {node_field_data} n
-       INNER JOIN {node__field_scryfall_id} s
-         ON s.entity_id = n.nid AND s.deleted = 0
-       WHERE n.type = :type AND n.default_langcode = 1',
-      [':type' => 'mtg_card'],
-    );
-    foreach ($result as $row) {
-      $nodes[(string) $row->field_scryfall_id_value] = [
-        'entity_id' => (int) $row->nid,
-        'revision_id' => (int) $row->vid,
-        'langcode' => (string) $row->langcode,
-      ];
-    }
-
+    $nodes = $this->scryfallNodeMap();
     $full_art_rows = [];
     $border_rows = [];
+    $cards = [];
     $updated = 0;
     $skipped = 0;
 
@@ -940,6 +930,7 @@ class ScryfallImporter {
         continue;
       }
       $node = $nodes[$scryfall_id];
+      $cards[] = $node;
       $base = [
         'bundle' => 'mtg_card',
         'deleted' => 0,
@@ -958,10 +949,11 @@ class ScryfallImporter {
       $updated++;
     }
 
-    $this->replaceFieldRows('node__field_full_art', 'field_full_art_value', $full_art_rows);
-    $this->replaceFieldRows('node_revision__field_full_art', 'field_full_art_value', $full_art_rows);
-    $this->replaceFieldRows('node__field_border_color', 'field_border_color_value', $border_rows);
-    $this->replaceFieldRows('node_revision__field_border_color', 'field_border_color_value', $border_rows);
+    $this->writeCardFieldRows(
+      ['field_full_art' => $full_art_rows, 'field_border_color' => $border_rows],
+      $cards,
+    );
+    $this->invalidateCardCaches();
 
     $this->loggerFactory->get('mtg_scryfall_sync')->info(
       'Art field backfill: @updated cards written, @skipped bulk rows unmatched.',
@@ -988,27 +980,11 @@ class ScryfallImporter {
       throw new \RuntimeException('Scryfall data file not found. Run downloadBulkData() first.');
     }
 
-    $nodes = [];
-    $result = $this->database->query(
-      'SELECT n.nid, n.vid, n.langcode, s.field_scryfall_id_value
-       FROM {node_field_data} n
-       INNER JOIN {node__field_scryfall_id} s
-         ON s.entity_id = n.nid AND s.deleted = 0
-       WHERE n.type = :type AND n.default_langcode = 1',
-      [':type' => 'mtg_card'],
-    );
-    foreach ($result as $row) {
-      $nodes[(string) $row->field_scryfall_id_value] = [
-        'entity_id' => (int) $row->nid,
-        'revision_id' => (int) $row->vid,
-        'langcode' => (string) $row->langcode,
-      ];
-    }
-
-    $legal_rows = [];
-    $restricted_rows = [];
+    $nodes = $this->scryfallNodeMap();
     $updated = 0;
     $skipped = 0;
+    $cards = [];
+    $rows = ['field_legal_formats' => [], 'field_restricted_formats' => []];
 
     foreach ($this->iterateBulkCards() as $card) {
       $scryfall_id = $card['id'] ?? NULL;
@@ -1017,41 +993,20 @@ class ScryfallImporter {
         continue;
       }
       $node = $nodes[$scryfall_id];
-      $parsed = $this->parseLegalities($card);
-      $base = [
-        'bundle' => 'mtg_card',
-        'deleted' => 0,
-        'entity_id' => $node['entity_id'],
-        'revision_id' => $node['revision_id'],
-        'langcode' => $node['langcode'],
-      ];
-      foreach ($parsed['legal'] as $delta => $format) {
-        $legal_rows[] = $base + [
-          'delta' => $delta,
-          'field_legal_formats_value' => $format,
-        ];
-      }
-      foreach ($parsed['restricted'] as $delta => $format) {
-        $restricted_rows[] = $base + [
-          'delta' => $delta,
-          'field_restricted_formats_value' => $format,
-        ];
+      $cards[] = $node;
+      foreach ($this->legalityRows($card, $node) as $field => $fieldRows) {
+        array_push($rows[$field], ...$fieldRows);
       }
       $updated++;
+      // Write in batches: all legality rows at once take too much memory.
+      if (count($cards) >= self::LEGALITY_BATCH) {
+        $this->writeCardFieldRows($rows, $cards);
+        $cards = [];
+        $rows = ['field_legal_formats' => [], 'field_restricted_formats' => []];
+      }
     }
-
-    $this->replaceFieldRows('node__field_legal_formats', 'field_legal_formats_value', $legal_rows);
-    $this->replaceFieldRows('node_revision__field_legal_formats', 'field_legal_formats_value', $legal_rows);
-    $this->replaceFieldRows(
-      'node__field_restricted_formats',
-      'field_restricted_formats_value',
-      $restricted_rows,
-    );
-    $this->replaceFieldRows(
-      'node_revision__field_restricted_formats',
-      'field_restricted_formats_value',
-      $restricted_rows,
-    );
+    $this->writeCardFieldRows($rows, $cards);
+    $this->invalidateCardCaches();
 
     $this->loggerFactory->get('mtg_scryfall_sync')->info(
       'Legality backfill: @updated cards written, @skipped bulk rows unmatched.',
@@ -1166,14 +1121,16 @@ class ScryfallImporter {
   }
 
   /**
-   * Refreshes card prices from the local bulk file without saving nodes.
+   * Refreshes card prices and legality from the local bulk file.
    *
-   * Writes the four price fields straight to their tables for every card in
-   * the file, which takes minutes instead of the hours a full sync needs.
-   * Cards missing from the file keep their current prices.
+   * Writes the price and legality fields straight to their tables for every
+   * card in the file, which takes minutes instead of the hours a full sync
+   * needs. Cards missing from the file keep their current values.
    *
-   * When no price changed (e.g. the same bulk file twice), nothing is
-   * written, so the price movers keep comparing with the last real change.
+   * Legality is always written: a set released after its cards were imported
+   * as previews only becomes legal this way. Prices are only written when
+   * one changed (not for the same bulk file twice), so the price movers keep
+   * comparing with the last real change.
    *
    * @return array{updated: int, skipped: int, changed: int}
    *   updated: cards in the file; skipped: bulk rows with no matching node;
@@ -1190,6 +1147,9 @@ class ScryfallImporter {
     $current = $this->priceHistory->currentPrices();
     $rows = array_fill_keys(array_values(self::PRICE_FIELDS), []);
     $changed = [];
+    $priced = [];
+    $legalCards = [];
+    $legalRows = ['field_legal_formats' => [], 'field_restricted_formats' => []];
     $updated = 0;
     $skipped = 0;
 
@@ -1200,6 +1160,18 @@ class ScryfallImporter {
         continue;
       }
       $node = $nodes[$scryfall_id];
+      $priced[] = $node;
+
+      $legalCards[] = $node;
+      foreach ($this->legalityRows($card, $node) as $field => $fieldRows) {
+        array_push($legalRows[$field], ...$fieldRows);
+      }
+      if (count($legalCards) >= self::LEGALITY_BATCH) {
+        $this->writeCardFieldRows($legalRows, $legalCards);
+        $legalCards = [];
+        $legalRows = ['field_legal_formats' => [], 'field_restricted_formats' => []];
+      }
+
       $prices = is_array($card['prices'] ?? NULL) ? $card['prices'] : [];
       $values = [];
       foreach (self::PRICE_FIELDS as $key => $field) {
@@ -1227,10 +1199,12 @@ class ScryfallImporter {
       $updated++;
     }
     unset($current);
+    $this->writeCardFieldRows($legalRows, $legalCards);
 
     if ($changed === []) {
+      $this->invalidateCardCaches();
       $this->loggerFactory->get('mtg_scryfall_sync')->info(
-        'Price refresh: no price changed (@updated cards checked); previous prices kept for price movers.',
+        'Price refresh: no price changed (@updated cards checked, legality written); previous prices kept for price movers.',
         ['@updated' => $updated],
       );
       return ['updated' => $updated, 'skipped' => $skipped, 'changed' => 0];
@@ -1239,22 +1213,12 @@ class ScryfallImporter {
     // Keep the old prices for the price movers ticker.
     $this->priceHistory->snapshot();
 
-    // Data tables are keyed by entity, revision tables by the current revision
-    // only, so older revisions keep the prices they had.
-    $keys = [
-      'node__' => ['entity_id', array_values(array_unique(array_column($nodes, 'entity_id')))],
-      'node_revision__' => ['revision_id', array_values(array_unique(array_column($nodes, 'revision_id')))],
-    ];
-    foreach (self::PRICE_FIELDS as $field) {
-      foreach ($keys as $prefix => [$keyColumn, $ids]) {
-        $this->replaceFieldRowsFor($prefix . $field, $field . '_value', $keyColumn, $ids, $rows[$field]);
-      }
-    }
+    // Only cards in the file: the others keep their prices.
+    $this->writeCardFieldRows($rows, $priced);
 
     // Field tables were written directly, so drop cached card entities and
     // anything (GraphQL results, collection value) built from them.
-    $this->entityCache->deleteAll();
-    $this->cacheTagsInvalidator->invalidateTags(['node_list:mtg_card']);
+    $this->invalidateCardCaches();
     $this->priceHistory->markUpdated();
     $this->priceHistory->record($changed, $this->time->getRequestTime());
 
@@ -1289,6 +1253,72 @@ class ScryfallImporter {
       ];
     }
     return $nodes;
+  }
+
+  /**
+   * Writes field rows for the given cards only, replacing their old rows.
+   *
+   * Cards not in $cards keep their rows, so a card the bulk file no longer
+   * has (e.g. a preview whose Scryfall ID changed) keeps its last values.
+   * Caller clears caches afterwards with invalidateCardCaches().
+   *
+   * @param array<string, list<array<string, int|string>>> $rowsByField
+   *   Rows keyed by field name, e.g. field_legal_formats.
+   * @param list<array{entity_id: int, revision_id: int, langcode: string}> $cards
+   *   The cards the rows were built for.
+   */
+  private function writeCardFieldRows(array $rowsByField, array $cards): void {
+    if ($cards === []) {
+      return;
+    }
+    $entityIds = array_values(array_unique(array_column($cards, 'entity_id')));
+    $revisionIds = array_values(array_unique(array_column($cards, 'revision_id')));
+    foreach ($rowsByField as $field => $rows) {
+      $this->replaceFieldRowsFor('node__' . $field, $field . '_value', 'entity_id', $entityIds, $rows);
+      // Only the current revision; older revisions keep their values.
+      $this->replaceFieldRowsFor('node_revision__' . $field, $field . '_value', 'revision_id', $revisionIds, $rows);
+    }
+  }
+
+  /**
+   * Drops cached cards after field tables were written directly.
+   *
+   * Without this, pages keep showing the cached (old) values until some
+   * other action clears the cache, which hides the change until then.
+   */
+  private function invalidateCardCaches(): void {
+    $this->entityCache->deleteAll();
+    $this->cacheTagsInvalidator->invalidateTags(['node_list:mtg_card']);
+  }
+
+  /**
+   * Legal and restricted format rows of one card.
+   *
+   * @param array<string, mixed> $card
+   *   Scryfall card object.
+   * @param array{entity_id: int, revision_id: int, langcode: string} $node
+   *   The card's node keys.
+   *
+   * @return array{field_legal_formats: list<array<string, int|string>>, field_restricted_formats: list<array<string, int|string>>}
+   *   Rows per field.
+   */
+  private function legalityRows(array $card, array $node): array {
+    $parsed = $this->parseLegalities($card);
+    $base = [
+      'bundle' => 'mtg_card',
+      'deleted' => 0,
+      'entity_id' => $node['entity_id'],
+      'revision_id' => $node['revision_id'],
+      'langcode' => $node['langcode'],
+    ];
+    $rows = ['field_legal_formats' => [], 'field_restricted_formats' => []];
+    foreach ($parsed['legal'] as $delta => $format) {
+      $rows['field_legal_formats'][] = $base + ['delta' => $delta, 'field_legal_formats_value' => $format];
+    }
+    foreach ($parsed['restricted'] as $delta => $format) {
+      $rows['field_restricted_formats'][] = $base + ['delta' => $delta, 'field_restricted_formats_value' => $format];
+    }
+    return $rows;
   }
 
   /**
@@ -1354,42 +1384,6 @@ class ScryfallImporter {
     }
     finally {
       fclose($fh);
-    }
-  }
-
-  /**
-   * Replaces every row in a field table with the given values.
-   *
-   * @param string $table
-   *   Field data or revision table name.
-   * @param string $value_column
-   *   Value column for this field.
-   * @param list<array<string, int|string>> $rows
-   *   Rows to insert after the table is emptied.
-   */
-  private function replaceFieldRows(string $table, string $value_column, array $rows): void {
-    if (!$this->database->schema()->tableExists($table)) {
-      return;
-    }
-    $this->database->truncate($table)->execute();
-    if ($rows === []) {
-      return;
-    }
-    $columns = [
-      'bundle',
-      'deleted',
-      'entity_id',
-      'revision_id',
-      'langcode',
-      'delta',
-      $value_column,
-    ];
-    foreach (array_chunk($rows, 200) as $chunk) {
-      $insert = $this->database->insert($table)->fields($columns);
-      foreach ($chunk as $row) {
-        $insert->values($row);
-      }
-      $insert->execute();
     }
   }
 

@@ -114,6 +114,9 @@ extend type Query {
   "Price history of one printing, oldest first: one point per import that changed its prices."
   cardPriceHistory(cardId: ID!): [PricePoint!]!
 
+  "Commander Spellbook combos in a deck (commanders + main deck) and those it misses one card of."
+  deckCombos(deckId: ID!): DeckCombos!
+
   "Most popular Commander Spellbook combos with a card, pieces marked owned."
   cardCombos(name: String!): CardCombos!
 

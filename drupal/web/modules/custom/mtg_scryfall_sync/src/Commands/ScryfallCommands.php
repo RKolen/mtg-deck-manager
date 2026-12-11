@@ -486,7 +486,7 @@ class ScryfallCommands extends DrushCommands {
   }
 
   /**
-   * Refreshes card prices from the Scryfall bulk file.
+   * Refreshes card prices and legality from the Scryfall bulk file.
    *
    * Writes prices directly instead of saving every card, so it takes minutes
    * instead of the hours a full sync needs. New cards still need a full sync.
@@ -508,7 +508,7 @@ class ScryfallCommands extends DrushCommands {
       $this->logger()->error('No data file found. Run with --download or mtg:scryfall-download first.');
       return;
     }
-    $this->output()->writeln('Refreshing prices from the local Scryfall file...');
+    $this->output()->writeln('Refreshing prices and legality from the local Scryfall file...');
     try {
       $result = $this->importer->refreshPrices();
     }
@@ -518,13 +518,13 @@ class ScryfallCommands extends DrushCommands {
     }
     if ($result['changed'] === 0) {
       $this->output()->writeln(sprintf(
-        'No price changed (%d cards checked). Previous prices kept for the price movers.',
+        'Legality written for %d cards. No price changed; previous prices kept for the price movers.',
         $result['updated'],
       ));
       return;
     }
     $this->output()->writeln(sprintf(
-      'Price refresh complete: %d cards written, %d changed, %d bulk rows unmatched.',
+      'Price and legality refresh complete: %d cards written, %d prices changed, %d bulk rows unmatched.',
       $result['updated'],
       $result['changed'],
       $result['skipped'],

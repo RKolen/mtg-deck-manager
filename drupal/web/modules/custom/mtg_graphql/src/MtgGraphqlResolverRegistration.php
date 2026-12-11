@@ -227,7 +227,7 @@ final class MtgGraphqlResolverRegistration {
       );
     }
     $comboFields = [
-      'id', 'url', 'pieces', 'requires', 'results', 'prerequisites', 'steps',
+      'id', 'url', 'pieces', 'results', 'prerequisites', 'steps',
       'manaNeeded', 'identity', 'popularity', 'commanderLegal',
     ];
     foreach ($comboFields as $field) {
@@ -235,9 +235,40 @@ final class MtgGraphqlResolverRegistration {
         $builder->callback(fn(array $c) => $c[$field])
       );
     }
-    foreach (['name', 'zones', 'mustBeCommander', 'imageUri', 'owned'] as $field) {
+    $registry->addFieldResolver('CardCombo', 'requires',
+      $builder->callback(fn(array $c) => array_column($c['requires'], 'name'))
+    );
+    $registry->addFieldResolver('CardCombo', 'requirements',
+      $builder->callback(fn(array $c) => $c['requires'])
+    );
+    foreach (['name', 'scryfallQuery', 'deckMatches', 'deckMatchCards', 'ownedMatches'] as $field) {
+      $registry->addFieldResolver('ComboRequirement', $field,
+        $builder->callback(fn(array $r) => $r[$field] ?? NULL)
+      );
+    }
+    foreach (['name', 'owned', 'producedMana'] as $field) {
+      $registry->addFieldResolver('FittingCard', $field,
+        $builder->callback(fn(array $c) => $c[$field])
+      );
+    }
+    foreach (['name', 'zones', 'mustBeCommander', 'imageUri', 'owned', 'inDeck', 'inMaybe'] as $field) {
       $registry->addFieldResolver('ComboPiece', $field,
-        $builder->callback(fn(array $p) => $p[$field])
+        $builder->callback(fn(array $p) => $p[$field] ?? NULL)
+      );
+    }
+
+    $registry->addFieldResolver('Query', 'deckCombos',
+      $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
+        $fieldContext->addCacheTags(['node_list:collection_card', 'node_list:deck', 'paragraph_list']);
+        $fieldContext->mergeCacheMaxAge(3600);
+        /** @var \Drupal\mtg_graphql\Service\CardCombos $combos */
+        $combos = \Drupal::service('mtg_graphql.card_combos');
+        return $combos->forDeck((string) $args['deckId']);
+      })
+    );
+    foreach (['available', 'identity', 'included', 'almostIncluded', 'almostIncludedByAddingColors'] as $field) {
+      $registry->addFieldResolver('DeckCombos', $field,
+        $builder->callback(fn(array $d) => $d[$field])
       );
     }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardCombo } from '../services/drupalApi';
-import { filterCombos, missingPieces, zoneText } from './CardCombosPanel';
+import { filterCombos, identityColors, missingPieces, sortFitting, zoneText } from './CardCombosPanel';
 
 function combo(id: string, owned: number[]): CardCombo {
   return {
@@ -14,6 +14,7 @@ function combo(id: string, owned: number[]): CardCombo {
       owned: n,
     })),
     requires: [],
+    requirements: [],
     results: ['Infinite mana'],
     prerequisites: '',
     steps: '',
@@ -44,6 +45,32 @@ describe('filterCombos', () => {
 
   it('keeps combos missing exactly one piece', () => {
     expect(filterCombos(combos, 'missingOne').map(c => c.id)).toEqual(['one']);
+  });
+});
+
+describe('sortFitting', () => {
+  const cards = [
+    { name: 'Llanowar Elves', owned: 4, producedMana: ['G'] },
+    { name: 'Birds of Paradise', owned: 1, producedMana: ['B', 'G', 'R', 'U', 'W'] },
+    { name: 'Arbor Elf', owned: 2, producedMana: [] },
+    { name: 'Coral Atoll Dork', owned: 1, producedMana: ['U'] },
+  ];
+
+  it('puts cards making a combo color first, then sorts by name', () => {
+    expect(sortFitting(cards, identityColors('U')).map(c => c.name)).toEqual([
+      'Birds of Paradise',
+      'Coral Atoll Dork',
+      'Arbor Elf',
+      'Llanowar Elves',
+    ]);
+  });
+
+  it('keeps only cards making a color when asked', () => {
+    expect(sortFitting(cards, ['U'], 'U').map(c => c.name)).toEqual(['Birds of Paradise', 'Coral Atoll Dork']);
+  });
+
+  it('reads identity letters and ignores colorless', () => {
+    expect(identityColors('GUC')).toEqual(['G', 'U']);
   });
 });
 

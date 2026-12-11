@@ -453,6 +453,20 @@ type CardCombos {
   combos: [CardCombo!]!
 }
 
+"Commander Spellbook combos for a deck list."
+type DeckCombos {
+  "False when Commander Spellbook could not be reached."
+  available: Boolean!
+  "The deck's color identity, e.g. GUR."
+  identity: String!
+  "Every piece is in the deck."
+  included: [CardCombo!]!
+  "One piece is missing; it fits the deck's colors."
+  almostIncluded: [CardCombo!]!
+  "One piece is missing and it is outside the deck's colors."
+  almostIncludedByAddingColors: [CardCombo!]!
+}
+
 "One combo (a Commander Spellbook variant)."
 type CardCombo {
   id: String!
@@ -461,6 +475,8 @@ type CardCombo {
   pieces: [ComboPiece!]!
   "Cards described by a requirement rather than a name, e.g. a sac outlet."
   requires: [String!]!
+  "The same described pieces, with the search that finds fitting cards."
+  requirements: [ComboRequirement!]!
   "What the combo does, e.g. Infinite mana."
   results: [String!]!
   "Setup needed before the steps, one per line."
@@ -476,6 +492,28 @@ type CardCombo {
   commanderLegal: Boolean!
 }
 
+"A combo piece described rather than named, e.g. Artifact castable for {0}."
+type ComboRequirement {
+  name: String!
+  "Scryfall search for cards that fit; empty when unknown."
+  scryfallQuery: String!
+  "Deck cards that fit (deckCombos only). Null when unknown or outside a deck."
+  deckMatches: [String!]
+  "The same deck cards, with the mana they make (deckCombos only)."
+  deckMatchCards: [FittingCard!]
+  "Owned cards outside the deck that fit, within the deck's colors (deckCombos only)."
+  ownedMatches: [FittingCard!]
+}
+
+"An owned card that fits a described combo piece."
+type FittingCard {
+  name: String!
+  "Copies owned, any printing and finish."
+  owned: Int!
+  "Color letters of the mana it makes, e.g. G, U."
+  producedMana: [String!]!
+}
+
 "A named card a combo uses."
 type ComboPiece {
   name: String!
@@ -485,6 +523,10 @@ type ComboPiece {
   imageUri: String
   "Copies owned, any printing and finish."
   owned: Int!
+  "In the deck's commanders or main deck; null outside deckCombos."
+  inDeck: Boolean
+  "On the deck's maybeboard; null outside deckCombos."
+  inMaybe: Boolean
 }
 
 "Where the copies of one card are used."

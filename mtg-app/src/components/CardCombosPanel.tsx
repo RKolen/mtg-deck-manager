@@ -8,7 +8,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { fetchCardCombos, type CardCombo } from '../services/drupalApi';
+import {
+  fetchCardCombos,
+  type CardCombo,
+  type ComboPiece,
+  type ComboRequirement,
+  type FittingCard,
+} from '../services/drupalApi';
 import { useTheme } from '../context/ThemeContext';
 import { ManaCost, ColorIdentity } from './design/Mana';
 import { HoverPreview } from './design/HoverPreview';
@@ -38,6 +44,130 @@ export function missingPieces(combo: CardCombo): number {
   return combo.pieces.filter(p => p.owned < 1).length;
 }
 
+/** Named pieces of a combo that are not in the deck (deck combos only). */
+export function piecesNotInDeck(combo: CardCombo): ComboPiece[] {
+  return combo.pieces.filter(p => p.inDeck === false);
+}
+
+/** Described pieces no deck card is known to fit (deck combos only). */
+export function unmetRequirements(combo: CardCombo): ComboRequirement[] {
+  return combo.requirements.filter(r => r.deckMatches != null && r.deckMatches.length === 0);
+}
+
+/** Scryfall search page for cards fitting a described piece. */
+export function requirementSearchUrl(req: ComboRequirement): string {
+  return `https://scryfall.com/search?q=${encodeURIComponent(req.scryfallQuery)}`;
+}
+
+/** Color letters of a combo identity, e.g. "GU" to ["G", "U"]; colorless is empty. */
+export function identityColors(identity: string): string[] {
+  return identity.split('').filter(c => 'WUBRG'.includes(c));
+}
+
+/**
+ * Fitting cards, those making one of the given colors first, then by name.
+ * With onlyColor set, only cards making that color.
+ */
+export function sortFitting(cards: FittingCard[], colors: string[], onlyColor: string | null = null): FittingCard[] {
+  const makes = (c: FittingCard) => c.producedMana.some(m => colors.includes(m));
+  return cards
+    .filter(c => onlyColor == null || c.producedMana.includes(onlyColor))
+    .sort((a, b) => Number(makes(b)) - Number(makes(a)) || a.name.localeCompare(b.name));
+}
+
+const COLOR_WORDS: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
+/** Cards fitting one described piece: in the deck, and owned outside it. */
+const FittingCards: React.FC<{ req: ComboRequirement; identity: string }> = ({ req, identity }) => {
+  const { manaSymbolStyle } = useTheme();
+  const colors = identityColors(identity);
+  const [onlyColor, setOnlyColor] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const owned = sortFitting(req.ownedMatches ?? [], colors, onlyColor);
+  const inDeck = req.deckMatchCards ?? [];
+  const shown = all ? owned : owned.slice(0, 8);
+
+  const card = (c: FittingCard) => (
+    <span key={c.name} style={{ whiteSpace: 'nowrap' }}>
+      {c.name}
+      {c.producedMana.length > 0 && (
+        <span style={{ marginLeft: 3 }}>
+          <ColorIdentity colors={c.producedMana} style={manaSymbolStyle} size={10} />
+        </span>
+      )}
+    </span>
+  );
+
+  return (
+    <div style={{ fontSize: 12, marginTop: 4, lineHeight: 1.6 }}>
+      <div>
+        <em>{req.name}</em>
+        {' — in the deck: '}
+        {inDeck.length > 0 ? inDeck.map((c, i) => (
+          <React.Fragment key={c.name}>
+            {i > 0 && ', '}
+            {card(c)}
+          </React.Fragment>
+        )) : <span style={{ opacity: 0.75 }}>none</span>}
+      </div>
+      {(req.ownedMatches ?? []).length > 0 && (
+        <div>
+          You own {owned.length}
+          {onlyColor != null ? ` that make ${COLOR_WORDS[onlyColor]}` : ''}:{' '}
+          {colors.map(c => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={onlyColor === c}
+              onClick={() => setOnlyColor(o => (o === c ? null : c))}
+              style={{
+                fontSize: 11,
+                padding: '0 6px',
+                marginRight: 4,
+                borderRadius: 4,
+                cursor: 'pointer',
+                border: `1px solid ${onlyColor === c ? 'var(--accent)' : 'var(--line)'}`,
+                background: onlyColor === c ? 'var(--bg-3)' : 'transparent',
+                color: 'var(--ink)',
+              }}
+            >
+              makes {COLOR_WORDS[c]}
+            </button>
+          ))}
+          {shown.map((c, i) => (
+            <React.Fragment key={c.name}>
+              {i > 0 && ', '}
+              {card(c)}
+            </React.Fragment>
+          ))}
+          {owned.length > shown.length && (
+            <button
+              type="button"
+              onClick={() => setAll(true)}
+              style={{ background: 'none', border: 'none', padding: '0 0 0 6px', color: 'var(--accent)', cursor: 'pointer', fontSize: 12 }}
+            >
+              +{owned.length - shown.length} more
+            </button>
+          )}
+        </div>
+      )}
+      {req.scryfallQuery !== '' && (
+        <a href={requirementSearchUrl(req)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>
+          Every card that fits, on Scryfall
+        </a>
+      )}
+    </div>
+  );
+};
+
+/** How you could get a piece that is not in the deck. */
+export function pieceSource(piece: ComboPiece): string {
+  if (piece.inMaybe) {
+    return piece.owned > 0 ? 'on maybeboard, owned' : 'on maybeboard';
+  }
+  return piece.owned > 0 ? `owned ${piece.owned}` : 'not owned';
+}
+
 /** Combos matching a filter, in the API's order (most popular first). */
 export function filterCombos(combos: CardCombo[], filter: ComboFilter): CardCombo[] {
   if (filter === 'owned') {
@@ -54,21 +184,28 @@ export function zoneText(zones: string[]): string {
   return zones.map(z => ZONE_LABELS[z] ?? z).join(' or ');
 }
 
-interface Preview {
+export interface Preview {
   name: string;
   imageUri: string | null;
   x: number;
   y: number;
 }
 
-const ComboRow: React.FC<{
+/**
+ * One combo. On a card page pieces are marked owned or not; for a deck
+ * (pieces carry inDeck) they are marked in the deck or missing.
+ */
+export const ComboRow: React.FC<{
   combo: CardCombo;
-  cardTitle: string;
+  /** Name shown bold, e.g. the card page's card. */
+  cardTitle?: string;
   onPreview: (p: Preview | null) => void;
 }> = ({ combo, cardTitle, onPreview }) => {
   const { manaSymbolStyle } = useTheme();
   const [open, setOpen] = useState(false);
   const missing = missingPieces(combo);
+  const deckMode = combo.pieces.some(p => p.inDeck != null);
+  const notInDeck = piecesNotInDeck(combo);
 
   return (
     <li
@@ -83,40 +220,64 @@ const ComboRow: React.FC<{
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 }}>
         {combo.pieces.map(p => {
           const self = p.name === cardTitle;
-          const owned = p.owned > 0;
+          // Solid: owned (card page) or in the deck (deck combos).
+          const have = deckMode ? p.inDeck === true : p.owned > 0;
+          const status = deckMode
+            ? p.inDeck
+              ? 'In the deck'
+              : `Not in the deck (${pieceSource(p)})`
+            : p.owned > 0
+              ? `Owned: ${p.owned}`
+              : 'Not owned';
           return (
             <span
               key={p.name}
               onMouseEnter={e => onPreview({ name: p.name, imageUri: p.imageUri, x: e.clientX, y: e.clientY })}
               onMouseMove={e => onPreview({ name: p.name, imageUri: p.imageUri, x: e.clientX, y: e.clientY })}
               onMouseLeave={() => onPreview(null)}
-              title={`${owned ? `Owned: ${p.owned}` : 'Not owned'} · starts in ${zoneText(p.zones)}${
-                p.mustBeCommander ? ' · must be your commander' : ''
-              }`}
+              title={`${status} · starts in ${zoneText(p.zones)}${p.mustBeCommander ? ' · must be your commander' : ''}`}
               style={{
                 fontSize: 12,
                 padding: '1px 6px',
                 borderRadius: 4,
-                border: `1px solid ${owned ? 'var(--accent)' : 'var(--line)'}`,
+                border: `1px ${have || !deckMode ? 'solid' : 'dashed'} ${have ? 'var(--accent)' : 'var(--line)'}`,
                 fontWeight: self ? 700 : 400,
-                opacity: owned ? 1 : 0.6,
+                opacity: have ? 1 : deckMode ? 0.85 : 0.6,
                 cursor: 'default',
               }}
             >
               {p.name}
               {p.mustBeCommander ? ' (commander)' : ''}
+              {deckMode && !p.inDeck && <span style={{ opacity: 0.75 }}> · {pieceSource(p)}</span>}
             </span>
           );
         })}
-        {combo.requires.map(r => (
-          <span
-            key={r}
-            title="Any card that fits"
-            style={{ fontSize: 12, padding: '1px 6px', borderRadius: 4, border: '1px dashed var(--line)', fontStyle: 'italic' }}
-          >
-            {r}
-          </span>
-        ))}
+        {combo.requirements.map(r => {
+          const fits = r.deckMatches;
+          const met = fits != null && fits.length > 0;
+          const chip: React.CSSProperties = {
+            fontSize: 12,
+            padding: '1px 6px',
+            borderRadius: 4,
+            border: `1px ${met ? 'solid' : 'dashed'} ${met ? 'var(--accent)' : 'var(--line)'}`,
+            fontStyle: 'italic',
+            color: 'var(--ink)',
+            textDecoration: 'none',
+          };
+          const note = fits == null ? null : met ? ` · fits: ${fits.join(', ')}` : ' · none in the deck';
+          const title = met ? `In the deck: ${fits.join(', ')}` : 'Any card that fits. Click to search Scryfall.';
+          return r.scryfallQuery !== '' && !met ? (
+            <a key={r.name} href={requirementSearchUrl(r)} target="_blank" rel="noreferrer" title={title} style={chip}>
+              {r.name}
+              {note != null && <span style={{ opacity: 0.75, fontStyle: 'normal' }}>{note}</span>}
+            </a>
+          ) : (
+            <span key={r.name} title={title} style={chip}>
+              {r.name}
+              {note != null && <span style={{ opacity: 0.75, fontStyle: 'normal' }}>{note}</span>}
+            </span>
+          );
+        })}
       </div>
 
       <div style={{ fontSize: 12, lineHeight: 1.4 }}>{combo.results.join(' · ')}</div>
@@ -128,9 +289,19 @@ const ComboRow: React.FC<{
             mana <ManaCost cost={combo.manaNeeded} style={manaSymbolStyle} size={12} />
           </span>
         )}
-        <span style={{ color: missing === 0 ? 'var(--accent)' : undefined }}>
-          {missing === 0 ? 'you own every piece' : `missing ${missing}`}
-        </span>
+        {deckMode ? (
+          notInDeck.length > 0 ? (
+            <span>add {notInDeck.map(p => p.name).join(', ')}</span>
+          ) : (
+            unmetRequirements(combo).length > 0 && (
+              <span>needs a card that fits: {unmetRequirements(combo).map(r => r.name).join(', ')}</span>
+            )
+          )
+        ) : (
+          <span style={{ color: missing === 0 ? 'var(--accent)' : undefined }}>
+            {missing === 0 ? 'you own every piece' : `missing ${missing}`}
+          </span>
+        )}
         {combo.popularity != null && <span>{combo.popularity.toLocaleString()} decks</span>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button
@@ -145,6 +316,12 @@ const ComboRow: React.FC<{
           </a>
         </span>
       </div>
+
+      {/* Described pieces: always shown when no deck card fits, else with the steps. */}
+      {deckMode &&
+        combo.requirements
+          .filter(r => r.ownedMatches != null && (open || r.deckMatches?.length === 0))
+          .map(r => <FittingCards key={r.name} req={r} identity={combo.identity} />)}
 
       {open && (
         <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, whiteSpace: 'pre-wrap' }}>

@@ -2,7 +2,8 @@
  * Deck editor + analysis page — Phases 4 and 5.
  *
  * All card/deck data is fetched at runtime via GraphQL.
- * The page has two tabs: Editor and Analysis.
+ * Tabs: Editor, Playstyle (notes and combos), Analysis, Lands, Suggestions,
+ * Meta and Simulate.
  *
  * Route: /decks/:id  (Next.js dynamic route via [id].tsx)
  */
@@ -52,6 +53,7 @@ import DeckValueList from '../../components/DeckValueList';
 import LandBasePanel from '../../components/LandBasePanel';
 import { invalidateInventoryQueries } from '../../services/queryCache';
 import { ManaCost } from '../../components/design/Mana';
+import DeckPlaystyle from '../../components/DeckPlaystyle';
 import PrintingFilter, {
   EMPTY_PRINTING_FILTER,
   matchesPrintingFilter,
@@ -3370,7 +3372,7 @@ const DeckHeader: React.FC<DeckHeaderProps> = ({ deckId, title, format }) => {
 const DeckPage: React.FC = () => {
   const router = useRouter();
   const slug = typeof router.query.id === 'string' ? router.query.id : '';
-  const [tab, setTab] = useState<'editor' | 'analysis' | 'lands' | 'suggestions' | 'meta' | 'simulate'>('editor');
+  const [tab, setTab] = useState<'editor' | 'playstyle' | 'analysis' | 'lands' | 'suggestions' | 'meta' | 'simulate'>('editor');
 
   const { data: deck, isLoading: deckLoading } = useQuery({
     queryKey: ['deck', slug],
@@ -3446,6 +3448,13 @@ const DeckPage: React.FC = () => {
         </button>
         <button
           type="button"
+          style={tabStyle(tab === 'playstyle')}
+          onClick={() => setTab('playstyle')}
+        >
+          Playstyle
+        </button>
+        <button
+          type="button"
           style={tabStyle(tab === 'analysis')}
           onClick={() => setTab('analysis')}
         >
@@ -3501,6 +3510,8 @@ const DeckPage: React.FC = () => {
           partner={deck.attributes.field_partner ?? null}
           partnerFoil={Boolean(deck.attributes.field_partner_foil)}
         />
+      ) : tab === 'playstyle' ? (
+        <DeckPlaystyle deckId={deckId!} notes={deck.attributes.field_notes ?? null} />
       ) : tab === 'analysis' ? (
         <DeckAnalysis cards={deckCards} format={deck.attributes.field_format} deckTitle={deck.attributes.title} />
       ) : tab === 'lands' ? (
