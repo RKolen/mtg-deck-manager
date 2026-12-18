@@ -416,6 +416,28 @@ type CardUse {
   quantity: Int!
 }
 
+"Price movers among the printings in the collection."
+type CollectionPriceMovers {
+  "When the previous prices were captured (Unix time), or null before the first import."
+  since: Int
+  risers: [CollectionPriceMover!]!
+  fallers: [CollectionPriceMover!]!
+}
+
+"An owned printing whose price moved, in one finish."
+type CollectionPriceMover {
+  card: MtgCard!
+  foil: Boolean!
+  "Copies owned in this finish."
+  quantity: Int!
+  previous: Float!
+  current: Float!
+  "Change in percent, e.g. 35.2 or -12.5."
+  changePct: Float!
+  "Change in value for all owned copies."
+  valueChange: Float!
+}
+
 "The last Scryfall price refresh. Times are Unix seconds."
 type PriceRefreshStatus {
   "idle, running, finished or failed."

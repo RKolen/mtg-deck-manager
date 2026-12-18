@@ -138,6 +138,16 @@ extend type Query {
     minPrice: Float
   ): PriceMovers!
 
+  "Biggest price risers and fallers among owned printings since the previous price import."
+  collectionPriceMovers(
+    "EUR or USD."
+    currency: String
+    "Rows per list (default 10)."
+    limit: Int
+    "Only printings worth at least this before and after (default 1)."
+    minPrice: Float
+  ): CollectionPriceMovers!
+
   "The last Scryfall price refresh: running, finished or failed."
   priceRefreshStatus: PriceRefreshStatus!
 }

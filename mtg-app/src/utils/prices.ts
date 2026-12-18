@@ -45,6 +45,14 @@ export function formatPrice(value: number | null | undefined, currency: Currency
   return `${symbol}${value.toFixed(2)}`;
 }
 
+/** A price change with its sign first: "+EUR 3.44", "-$0.62". */
+export function formatPriceChange(value: number | null | undefined, currency: Currency): string {
+  if (value == null || !Number.isFinite(value)) {
+    return '--';
+  }
+  return `${value < 0 ? '-' : '+'}${formatPrice(Math.abs(value), currency)}`;
+}
+
 export function formatPriceInt(value: number | null | undefined, currency: Currency): string {
   if (value == null || !Number.isFinite(value)) {
     return '--';

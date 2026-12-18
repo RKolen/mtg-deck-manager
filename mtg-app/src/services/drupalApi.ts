@@ -1863,6 +1863,50 @@ export async function fetchPriceMovers(
   };
 }
 
+export interface CollectionPriceMover extends PriceMover {
+  foil: boolean;
+  /** Copies owned in this finish. */
+  quantity: number;
+  /** Change in value for all owned copies. */
+  valueChange: number;
+}
+
+export interface CollectionPriceMovers {
+  /** When the previous prices were captured (Unix seconds), or null. */
+  since: number | null;
+  risers: CollectionPriceMover[];
+  fallers: CollectionPriceMover[];
+}
+
+/** Biggest price risers and fallers among the printings in the collection. */
+export async function fetchCollectionPriceMovers(
+  currency: 'EUR' | 'USD',
+  limit = 10,
+  minPrice = 1,
+): Promise<CollectionPriceMovers> {
+  const fields = 'foil quantity previous current changePct valueChange card { ...CardFields }';
+  const query = gql`
+    ${CARD_FIELDS}
+    query CollectionPriceMovers($currency: String, $limit: Int, $minPrice: Float) {
+      collectionPriceMovers(currency: $currency, limit: $limit, minPrice: $minPrice) {
+        since
+        risers { ${fields} }
+        fallers { ${fields} }
+      }
+    }
+  `;
+  type Row = Omit<CollectionPriceMover, 'card'> & { card: GqlMtgCard };
+  const data = await getGraphQLClient().request<{
+    collectionPriceMovers: { since: number | null; risers: Row[]; fallers: Row[] };
+  }>(query, { currency, limit, minPrice });
+  const toMover = (m: Row): CollectionPriceMover => ({ ...m, card: toCardResource(m.card) });
+  return {
+    since: data.collectionPriceMovers.since,
+    risers: data.collectionPriceMovers.risers.map(toMover),
+    fallers: data.collectionPriceMovers.fallers.map(toMover),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Deck shortfalls (wishlist aside)
 // ---------------------------------------------------------------------------

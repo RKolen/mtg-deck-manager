@@ -359,6 +359,99 @@ final class PriceHistory {
   }
 
   /**
+   * Price changes of the printings in the collection, per finish.
+   *
+   * @param string $currency
+   *   EUR or USD.
+   *
+   * @return array<int, array{nid: int, foil: bool, quantity: int, previous: float|null, current: float|null}>
+   *   One row per owned printing and finish (regular, foil) with copies.
+   */
+  public function ownedPriceChanges(string $currency): array {
+    if (!$this->database->schema()->tableExists(self::TABLE)) {
+      return [];
+    }
+    $column = strtoupper($currency) === 'USD' ? 'usd' : 'eur';
+    $query = $this->database->select('node_field_data', 'cc');
+    $query->join('node__field_card', 'fc', 'fc.entity_id = cc.nid');
+    $query->join(self::TABLE, 'p', 'p.nid = fc.field_card_target_id');
+    $query->leftJoin('node__field_quantity_owned', 'q', 'q.entity_id = cc.nid');
+    $query->leftJoin('node__field_quantity_foil', 'qf', 'qf.entity_id = cc.nid');
+    $query->leftJoin('node__' . self::COLUMNS[$column], 'c', 'c.entity_id = p.nid AND c.deleted = 0');
+    $query->leftJoin('node__' . self::COLUMNS[$column . '_foil'], 'cf', 'cf.entity_id = p.nid AND cf.deleted = 0');
+    $query->condition('cc.type', 'collection_card');
+    $query->addField('p', 'nid');
+    $query->addExpression('SUM(COALESCE(q.field_quantity_owned_value, 0))', 'regular');
+    $query->addExpression('SUM(COALESCE(qf.field_quantity_foil_value, 0))', 'foil');
+    $query->addExpression("MAX(p.$column)", 'previous');
+    $query->addExpression("MAX(p.{$column}_foil)", 'previous_foil');
+    $query->addExpression('MAX(c.' . self::COLUMNS[$column] . '_value)', 'current');
+    $query->addExpression('MAX(cf.' . self::COLUMNS[$column . '_foil'] . '_value)', 'current_foil');
+    $query->groupBy('p.nid');
+
+    $rows = [];
+    $price = static fn($v): ?float => $v === NULL ? NULL : (float) $v;
+    $finishes = [
+      ['foil' => FALSE, 'columns' => ['regular', 'previous', 'current']],
+      ['foil' => TRUE, 'columns' => ['foil', 'previous_foil', 'current_foil']],
+    ];
+    foreach ($query->execute() as $row) {
+      foreach ($finishes as ['foil' => $foil, 'columns' => [$qty, $prev, $cur]]) {
+        if ((int) $row->$qty > 0) {
+          $rows[] = [
+            'nid' => (int) $row->nid,
+            'foil' => $foil,
+            'quantity' => (int) $row->$qty,
+            'previous' => $price($row->$prev),
+            'current' => $price($row->$cur),
+          ];
+        }
+      }
+    }
+    return $rows;
+  }
+
+  /**
+   * The biggest risers and fallers among owned printings.
+   *
+   * @param array<int, array{nid: int, foil: bool, quantity: int, previous: float|null, current: float|null}> $rows
+   *   Owned printings, as ownedPriceChanges() returns them.
+   * @param float $minPrice
+   *   Only printings worth at least this before and after.
+   * @param int $count
+   *   Rows per list.
+   *
+   * @return array{risers: array<int, array<string, mixed>>, fallers: array<int, array<string, mixed>>}
+   *   Each row adds changePct (percent, one decimal) and valueChange (for
+   *   all copies); biggest change first.
+   */
+  public static function rankOwnedMovers(array $rows, float $minPrice, int $count): array {
+    $moved = [];
+    foreach ($rows as $row) {
+      $previous = $row['previous'];
+      $current = $row['current'];
+      if ($previous === NULL || $current === NULL || $previous <= 0 || $previous === $current) {
+        continue;
+      }
+      if ($previous < $minPrice || $current < $minPrice) {
+        continue;
+      }
+      $moved[] = $row + [
+        'changePct' => round(($current - $previous) / $previous * 100, 1),
+        'valueChange' => round(($current - $previous) * $row['quantity'], 2),
+      ];
+    }
+    $risers = array_values(array_filter($moved, static fn(array $r): bool => $r['changePct'] > 0));
+    $fallers = array_values(array_filter($moved, static fn(array $r): bool => $r['changePct'] < 0));
+    usort($risers, static fn(array $a, array $b): int => $b['changePct'] <=> $a['changePct'] ?: $b['valueChange'] <=> $a['valueChange']);
+    usort($fallers, static fn(array $a, array $b): int => $a['changePct'] <=> $b['changePct'] ?: $a['valueChange'] <=> $b['valueChange']);
+    return [
+      'risers' => array_slice($risers, 0, max(0, $count)),
+      'fallers' => array_slice($fallers, 0, max(0, $count)),
+    ];
+  }
+
+  /**
    * Records that prices were just imported. Call when an import finishes.
    */
   public function markUpdated(): void {

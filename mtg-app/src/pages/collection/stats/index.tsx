@@ -7,10 +7,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { fetchCollectionStats, type StatBucket } from '../../../services/drupalApi';
+import {
+  fetchCollectionPriceMovers,
+  fetchCollectionStats,
+  type CollectionPriceMover,
+  type StatBucket,
+} from '../../../services/drupalApi';
+import { formatUnixTime } from '../../../utils/priceRefresh';
 import { useTheme } from '../../../context/ThemeContext';
 import { Panel, Stat } from '../../../components/design/Panel';
-import { formatPrice, priceSourceLabel } from '../../../utils/prices';
+import { formatPrice, formatPriceChange, priceSourceLabel, type Currency } from '../../../utils/prices';
 import { slugify } from '../../../utils/slugify';
 import {
   bandLabel,
@@ -23,6 +29,56 @@ import {
   type SetSortKey,
 } from '../../../utils/collectionStats';
 import { Bar, cell, link, num } from '../../../components/StatsBits';
+
+/** One top 10 of owned printings whose price moved. */
+const MoverTable: React.FC<{
+  title: string;
+  rows: CollectionPriceMover[];
+  price: (v: number | null | undefined) => string;
+  currency: Currency;
+}> = ({ title, rows, price, currency }) => (
+  <div style={{ flex: '1 1 380px', minWidth: 0, overflowX: 'auto' }}>
+    <h4 style={{ margin: '0 0 6px' }}>{title}</h4>
+    {rows.length === 0 ? (
+      <p className="dim" style={{ margin: 0 }}>None since the previous price import.</p>
+    ) : (
+      <table className="mono tnum" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+        <thead>
+          <tr className="dim" style={{ textAlign: 'left', borderBottom: '1px solid var(--line)' }}>
+            <th style={cell}>Card</th>
+            <th style={num}>Was</th>
+            <th style={num}>Now</th>
+            <th style={num}>Change</th>
+            <th style={num}>Qty</th>
+            <th style={num}>Your copies</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(m => {
+            const a = m.card.attributes;
+            const up = m.changePct > 0;
+            return (
+              <tr key={`${m.card.id}-${m.foil}`} style={{ borderBottom: '1px solid var(--line)' }}>
+                <td style={{ ...cell, whiteSpace: 'normal' }}>
+                  <Link href={`/cards/${slugify(a.title)}`} style={link}>{a.title}</Link>{' '}
+                  <span className="dim">{a.field_set_code.toUpperCase()}</span>
+                  {m.foil && <span style={{ color: 'var(--accent)', marginLeft: 6 }}>foil</span>}
+                </td>
+                <td style={num}>{price(m.previous)}</td>
+                <td style={num}>{price(m.current)}</td>
+                <td style={{ ...num, color: up ? 'var(--good, #3a3)' : 'var(--danger, #c33)' }}>
+                  {up ? '▲ +' : '▼ '}{m.changePct.toFixed(1)}%
+                </td>
+                <td style={num}>{m.quantity}</td>
+                <td style={num}>{formatPriceChange(m.valueChange, currency)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    )}
+  </div>
+);
 
 const CollectionStatsPage: React.FC = () => {
   const { currency } = useTheme();
@@ -41,6 +97,12 @@ const CollectionStatsPage: React.FC = () => {
   const { data: stats, isLoading, isFetching, error } = useQuery({
     queryKey: ['collectionStats', currency, includeTrade, cutoff],
     queryFn: () => fetchCollectionStats(currency, includeTrade, cutoff),
+    placeholderData: keepPreviousData,
+  });
+
+  const { data: movers } = useQuery({
+    queryKey: ['collectionPriceMovers', currency, cutoff],
+    queryFn: () => fetchCollectionPriceMovers(currency, 10, cutoff),
     placeholderData: keepPreviousData,
   });
 
@@ -291,6 +353,20 @@ const CollectionStatsPage: React.FC = () => {
               </table>
             </Panel>
           </div>
+
+          {movers != null && (
+            <div style={{ padding: '0 20px 20px' }}>
+              <Panel
+                title={`Price movers in your collection${movers.since != null ? ` since ${formatUnixTime(movers.since)}` : ''}`}
+                right={<span className="dim">cards worth {price(cutoff)} or more</span>}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
+                  <MoverTable title="Biggest risers" rows={movers.risers} price={price} currency={currency} />
+                  <MoverTable title="Biggest fallers" rows={movers.fallers} price={price} currency={currency} />
+                </div>
+              </Panel>
+            </div>
+          )}
 
           <div style={{ padding: '0 20px 20px' }}>
             <Panel

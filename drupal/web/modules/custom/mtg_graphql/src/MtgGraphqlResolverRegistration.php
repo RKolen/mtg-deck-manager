@@ -16,6 +16,7 @@ use Drupal\mtg_graphql\Service\CollectionEnsurer;
 use Drupal\mtg_graphql\Service\DeckCardMutator;
 use Drupal\mtg_graphql\Service\WishlistService;
 use Drupal\mtg_scryfall_sync\Service\CardFaces;
+use Drupal\mtg_scryfall_sync\Service\PriceHistory;
 use Drupal\node\NodeInterface;
 use Drupal\taxonomy\TermInterface;
 use GraphQL\Error\UserError;
@@ -402,6 +403,35 @@ final class MtgGraphqlResolverRegistration {
         $builder->callback(fn(array $p) => $p[$field])
       );
     }
+    $registry->addFieldResolver('Query', 'collectionPriceMovers',
+      $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
+        $fieldContext->addCacheTags(['node_list:mtg_card', 'node_list:collection_card']);
+        /** @var \Drupal\mtg_scryfall_sync\Service\PriceHistory $history */
+        $history = \Drupal::service('mtg_scryfall_sync.price_history');
+        $ranked = PriceHistory::rankOwnedMovers(
+          $history->ownedPriceChanges((string) ($args['currency'] ?? 'EUR')),
+          max(0.0, (float) ($args['minPrice'] ?? 1.0)),
+          min(50, max(1, (int) ($args['limit'] ?? 10))),
+        );
+        $nids = array_column([...$ranked['risers'], ...$ranked['fallers']], 'nid');
+        $cards = \Drupal::entityTypeManager()->getStorage('node')->loadMultiple($nids);
+        $withCard = static fn(array $list): array => array_values(array_filter(
+          array_map(static fn(array $r): ?array => isset($cards[$r['nid']]) ? ['card' => $cards[$r['nid']]] + $r : NULL, $list),
+        ));
+        return [
+          'since' => $history->snapshotTime(),
+          'risers' => $withCard($ranked['risers']),
+          'fallers' => $withCard($ranked['fallers']),
+        ];
+      })
+    );
+    foreach (['since', 'risers', 'fallers'] as $field) {
+      $registry->addFieldResolver('CollectionPriceMovers', $field, $builder->callback(fn(array $r) => $r[$field]));
+    }
+    foreach (['card', 'foil', 'quantity', 'previous', 'current', 'changePct', 'valueChange'] as $field) {
+      $registry->addFieldResolver('CollectionPriceMover', $field, $builder->callback(fn(array $m) => $m[$field]));
+    }
+
     // The price refresh: status is never cached, since it changes while the
     // background run goes on.
     $registry->addFieldResolver('Query', 'priceRefreshStatus',
