@@ -6,5 +6,6 @@ services:
       - '@mtg_scryfall_sync.set_taxonomy'
       - '@mtg_scryfall_sync.card_parts'
       - '@mtg_scryfall_sync.card_faces'
+      - '@mtg_scryfall_sync.price_refresh_job'
     tags:
       - { name: drush.command }

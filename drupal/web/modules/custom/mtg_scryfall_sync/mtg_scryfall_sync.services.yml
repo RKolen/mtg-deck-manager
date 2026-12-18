@@ -39,6 +39,13 @@ services:
       - '@datetime.time'
       - '@logger.factory'
 
+  mtg_scryfall_sync.price_refresh_job:
+    class: Drupal\mtg_scryfall_sync\Service\PriceRefreshJob
+    arguments:
+      - '@state'
+      - '@datetime.time'
+      - '@mtg_scryfall_sync.price_history'
+
   mtg_scryfall_sync.price_history:
     class: Drupal\mtg_scryfall_sync\Service\PriceHistory
     arguments:

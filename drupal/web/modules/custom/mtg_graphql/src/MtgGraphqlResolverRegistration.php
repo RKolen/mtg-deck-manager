@@ -402,6 +402,22 @@ final class MtgGraphqlResolverRegistration {
         $builder->callback(fn(array $p) => $p[$field])
       );
     }
+    // The price refresh: status is never cached, since it changes while the
+    // background run goes on.
+    $registry->addFieldResolver('Query', 'priceRefreshStatus',
+      $builder->callback(function ($value, array $args, ResolveContext $context, ResolveInfo $info, FieldContext $fieldContext): array {
+        $fieldContext->mergeCacheMaxAge(0);
+        return \Drupal::service('mtg_scryfall_sync.price_refresh_job')->status();
+      })
+    );
+    $registry->addFieldResolver('Mutation', 'startPriceRefresh',
+      $builder->callback(fn(): array => \Drupal::service('mtg_scryfall_sync.price_refresh_job')->start())
+    );
+    foreach (['status', 'startedAt', 'finishedAt', 'changed', 'updated', 'error', 'pricesUpdatedAt'] as $field) {
+      $registry->addFieldResolver('PriceRefreshStatus', $field,
+        $builder->callback(fn(array $s) => $s[$field])
+      );
+    }
     $registry->addFieldResolver('PriceMovers', 'since', $builder->callback(fn(array $r) => $r['since']));
     $registry->addFieldResolver('PriceMovers', 'movers', $builder->callback(fn(array $r) => $r['movers']));
     foreach (['card', 'previous', 'current', 'changePct'] as $field) {

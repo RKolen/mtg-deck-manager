@@ -190,7 +190,8 @@ final class PriceHistory {
     $select->leftJoin(self::TABLE, 'p', 'p.nid = n.nid');
     $different = [];
     foreach (array_keys(self::COLUMNS) as $column) {
-      $different[] = "NOT ($column.{$this->fieldColumn($column)} <=> p.$column)";
+      $value = $this->fieldColumn($column);
+      $different[] = "NOT ($column.$value <=> p.$column)";
     }
     $select->where('p.nid IS NULL OR ' . implode(' OR ', $different));
     return array_map('intval', $select->execute()->fetchCol());
@@ -362,6 +363,14 @@ final class PriceHistory {
    */
   public function markUpdated(): void {
     $this->state->set(self::STATE_PRICES_UPDATED, $this->time->getRequestTime());
+  }
+
+  /**
+   * When prices were last imported, or NULL when unknown.
+   */
+  public function pricesUpdatedAt(): ?int {
+    $time = $this->state->get(self::STATE_PRICES_UPDATED) ?? $this->state->get(self::STATE_LAST_SYNC);
+    return $time !== NULL ? (int) $time : NULL;
   }
 
   /**

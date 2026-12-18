@@ -29,6 +29,7 @@ import { usesCommanderCard } from '../../utils/deckAnalysis';
 import { bestPrice, formatPrice } from '../../utils/prices';
 import { useTheme } from '../../context/ThemeContext';
 import CollectionCsvImport from '../../components/CollectionCsvImport';
+import PriceRefreshPanel from '../../components/PriceRefreshPanel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -241,7 +242,7 @@ type Step = 'upload' | 'matching' | 'confirm' | 'importing' | 'done';
 const ImportPage: React.FC = () => {
   const router = useRouter();
   const { currency, usdToEur } = useTheme();
-  const [mode, setMode] = useState<'deck' | 'collection'>('deck');
+  const [mode, setMode] = useState<'deck' | 'collection' | 'prices'>('deck');
   const [step, setStep] = useState<Step>('upload');
   const [deckTitle, setDeckTitle] = useState('Imported Deck');
   const [deckFormatRaw, setDeckFormat] = useState('Standard');
@@ -473,10 +474,10 @@ const ImportPage: React.FC = () => {
       <p style={{ margin: '0 0 1rem' }}>
         <Link href="/" style={{ color: 'var(--accent)' }}>Home</Link>
       </p>
-      <h1 style={{ marginTop: 0 }}>{mode === 'deck' ? 'Import deck' : 'Import collection CSV'}</h1>
+      <h1 style={{ marginTop: 0 }}>{mode === 'deck' ? 'Import deck' : mode === 'collection' ? 'Import collection CSV' : 'Refresh prices'}</h1>
 
       <div role="tablist" style={{ display: 'flex', gap: 8, marginBottom: '1rem' }}>
-        {(['deck', 'collection'] as const).map(m => (
+        {(['deck', 'collection', 'prices'] as const).map(m => (
           <button
             key={m}
             type="button"
@@ -485,12 +486,14 @@ const ImportPage: React.FC = () => {
             onClick={() => setMode(m)}
             style={{ fontWeight: mode === m ? 'bold' : 'normal' }}
           >
-            {m === 'deck' ? 'Deck (XLSX / TXT)' : 'Collection (CSV)'}
+            {m === 'deck' ? 'Deck (XLSX / TXT)' : m === 'collection' ? 'Collection (CSV)' : 'Prices (Scryfall)'}
           </button>
         ))}
       </div>
 
-      {mode === 'collection' ? (
+      {mode === 'prices' ? (
+        <PriceRefreshPanel />
+      ) : mode === 'collection' ? (
         <CollectionCsvImport />
       ) : (
       <>

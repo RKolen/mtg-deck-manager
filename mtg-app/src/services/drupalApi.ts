@@ -1909,3 +1909,29 @@ export async function fetchDeckShortfalls(): Promise<DeckShortfall[]> {
     cards: d.cards.map(c => ({ ...c, card: toCardResource(c.card) })),
   }));
 }
+
+/** The last Scryfall price refresh. Times are Unix seconds. */
+export interface PriceRefreshStatus {
+  status: 'idle' | 'running' | 'finished' | 'failed';
+  startedAt: number | null;
+  finishedAt: number | null;
+  changed: number | null;
+  updated: number | null;
+  error: string | null;
+  pricesUpdatedAt: number | null;
+}
+
+const PRICE_REFRESH_FIELDS = 'status startedAt finishedAt changed updated error pricesUpdatedAt';
+
+export async function fetchPriceRefreshStatus(): Promise<PriceRefreshStatus> {
+  const query = gql`query PriceRefreshStatus { priceRefreshStatus { ${PRICE_REFRESH_FIELDS} } }`;
+  const data = await getGraphQLClient().request<{ priceRefreshStatus: PriceRefreshStatus }>(query);
+  return data.priceRefreshStatus;
+}
+
+/** Starts a price refresh in the background; returns the running status. */
+export async function startPriceRefresh(): Promise<PriceRefreshStatus> {
+  const mutation = gql`mutation StartPriceRefresh { startPriceRefresh { ${PRICE_REFRESH_FIELDS} } }`;
+  const data = await getGraphQLClient().request<{ startPriceRefresh: PriceRefreshStatus }>(mutation);
+  return data.startPriceRefresh;
+}

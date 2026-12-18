@@ -416,6 +416,21 @@ type CardUse {
   quantity: Int!
 }
 
+"The last Scryfall price refresh. Times are Unix seconds."
+type PriceRefreshStatus {
+  "idle, running, finished or failed."
+  status: String!
+  startedAt: Int
+  finishedAt: Int
+  "Cards whose price changed (finished runs)."
+  changed: Int
+  "Cards written (finished runs)."
+  updated: Int
+  error: String
+  "When prices were last imported, or null when unknown."
+  pricesUpdatedAt: Int
+}
+
 "Cards whose price changed most since the previous price import."
 type PriceMovers {
   "When the previous prices were captured (Unix time), or null before the first import."

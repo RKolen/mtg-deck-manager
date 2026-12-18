@@ -7,6 +7,7 @@ namespace Drupal\mtg_scryfall_sync\Commands;
 use Drupal\mtg_scryfall_sync\ScryfallImporter;
 use Drupal\mtg_scryfall_sync\Service\CardFaces;
 use Drupal\mtg_scryfall_sync\Service\CardParts;
+use Drupal\mtg_scryfall_sync\Service\PriceRefreshJob;
 use Drupal\mtg_scryfall_sync\Service\SetTaxonomy;
 use Drush\Commands\DrushCommands;
 
@@ -20,6 +21,7 @@ class ScryfallCommands extends DrushCommands {
     private readonly SetTaxonomy $setTaxonomy,
     private readonly CardParts $cardParts,
     private readonly CardFaces $cardFaces,
+    private readonly PriceRefreshJob $priceRefreshJob,
   ) {
     parent::__construct();
   }
@@ -500,22 +502,27 @@ class ScryfallCommands extends DrushCommands {
    * @usage ddev drush mtg:refresh-prices --download
    */
   public function refreshPrices(array $options = ['download' => FALSE]): void {
-    if ($options['download']) {
-      $this->output()->writeln('Downloading Scryfall bulk data...');
-      $this->importer->downloadBulkData();
-    }
-    if (!$this->importer->dataFileExists()) {
-      $this->logger()->error('No data file found. Run with --download or mtg:scryfall-download first.');
-      return;
-    }
-    $this->output()->writeln('Refreshing prices and legality from the local Scryfall file...');
+    // The app's price refresh button reads this status.
+    $this->priceRefreshJob->markRunning();
     try {
+      if ($options['download']) {
+        $this->output()->writeln('Downloading Scryfall bulk data...');
+        $this->importer->downloadBulkData();
+      }
+      if (!$this->importer->dataFileExists()) {
+        $this->priceRefreshJob->markFailed('No Scryfall data file found.');
+        $this->logger()->error('No data file found. Run with --download or mtg:scryfall-download first.');
+        return;
+      }
+      $this->output()->writeln('Refreshing prices and legality from the local Scryfall file...');
       $result = $this->importer->refreshPrices();
     }
-    catch (\RuntimeException $e) {
+    catch (\Throwable $e) {
+      $this->priceRefreshJob->markFailed($e->getMessage());
       $this->logger()->error('Price refresh failed: ' . $e->getMessage());
       return;
     }
+    $this->priceRefreshJob->markFinished($result);
     if ($result['changed'] === 0) {
       $this->output()->writeln(sprintf(
         'Legality written for %d cards. No price changed; previous prices kept for the price movers.',
