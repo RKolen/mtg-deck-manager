@@ -9,7 +9,7 @@
 import React, { useState, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { slugify } from '../../utils/slugify';
+import { collectionCardPath } from '../../utils/slugify';
 
 import CardFilter, { EMPTY_FILTER, cmcBounds, type FilterState } from '../../components/CardFilter';
 import CardModal, { type CardData } from '../../components/CardModal';
@@ -437,7 +437,7 @@ const CollectionPage: React.FC = () => {
                     title={title}
                   >
                     <Link
-                      href={`/collection/card/${slugify(title)}`}
+                      href={collectionCardPath(title, card.attributes.field_cmc)}
                       style={{ color: 'var(--ink)', textDecoration: 'none' }}
                     >
                       {title}

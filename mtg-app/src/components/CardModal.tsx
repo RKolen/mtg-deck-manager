@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { getOracleText } from '../utils/deckAnalysis';
-import { slugify } from '../utils/slugify';
+import { cardPrintingsPath } from '../utils/slugify';
 import { formatPrice, priceFor, type Currency } from '../utils/prices';
 import { useTheme } from '../context/ThemeContext';
 import { fetchTokenPrice } from '../services/drupalApi';
@@ -196,7 +196,7 @@ const CardModal: React.FC<CardModalProps> = ({
           {card.title != null && card.title !== '' && (
             <p style={{ margin: '0.5rem 0 0.25rem' }}>
               <Link
-                href={`/cards/${slugify(card.title)}${card.id ? `?printing=${card.id}` : ''}`}
+                href={cardPrintingsPath(card.title, { printing: card.id, cmc: card.field_cmc })}
                 onClick={onClose}
                 style={{ color: 'var(--accent)', fontSize: '0.9rem' }}
               >

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { slugify } from '../utils/slugify';
+import { collectionCardPath } from '../utils/slugify';
 import { formatPrice, tradeValue, type Currency } from '../utils/prices';
 import { useTheme } from '../context/ThemeContext';
 import type { CollectionCard } from '../types/drupal';
@@ -82,7 +82,7 @@ const TradeList: React.FC<TradeListProps> = ({ rows, currency, onChange }) => {
             return (
               <tr key={row.id} style={{ borderBottom: '1px solid var(--line)' }}>
                 <td style={{ padding: 4 }}>
-                  <Link href={`/collection/card/${slugify(title)}`} style={{ color: 'var(--ink)' }}>
+                  <Link href={collectionCardPath(title, a.field_cmc)} style={{ color: 'var(--ink)' }}>
                     {title}
                   </Link>
                 </td>

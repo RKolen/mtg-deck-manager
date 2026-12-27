@@ -14,7 +14,7 @@ function TickerItem({ mover, currency, copy = false }: { mover: PriceMover; curr
   const a = mover.card.attributes;
   return (
     <Link
-      href={cardPrintingsPath(a.title, { printing: mover.card.id })}
+      href={cardPrintingsPath(a.title, { printing: mover.card.id, cmc: a.field_cmc })}
       title={`${a.title} (${a.field_set_name}): ${formatPrice(mover.previous, currency)} to ${formatPrice(mover.current, currency)}`}
       className="mono"
       tabIndex={copy ? -1 : undefined}

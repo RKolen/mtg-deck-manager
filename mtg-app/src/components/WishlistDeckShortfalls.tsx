@@ -115,7 +115,7 @@ const WishlistDeckShortfalls: React.FC<WishlistDeckShortfallsProps> = ({
                   {deck.cards.map(c => (
                     <li key={c.card.id} style={{ display: 'flex', gap: 6, padding: '2px 0' }}>
                       <span className="mono tnum">{c.needed - c.owned}x</span>
-                      <Link href={cardPrintingsPath(c.card.attributes.title, { printing: c.card.id })} style={{ color: 'var(--ink)', flex: 1 }}>
+                      <Link href={cardPrintingsPath(c.card.attributes.title, { printing: c.card.id, cmc: c.card.attributes.field_cmc })} style={{ color: 'var(--ink)', flex: 1 }}>
                         {c.card.attributes.title}
                       </Link>
                       {c.owned > 0 && <span className="dim">has {c.owned}</span>}

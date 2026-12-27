@@ -390,15 +390,16 @@ export async function fetchCardsPage(
 
 export async function fetchCardBySlug(
   slug: string,
+  cmc: number | null = null,
 ): Promise<JsonApiResource<MtgCardAttributes> | null> {
   const query = gql`
     ${CARD_DETAIL_FIELDS}
-    query GetCard($slug: String!) {
-      card(slug: $slug) { ...CardDetailFields }
+    query GetCard($slug: String!, $cmc: Float) {
+      card(slug: $slug, cmc: $cmc) { ...CardDetailFields }
     }
   `;
 
-  const data = await getGraphQLClient().request<{ card: GqlMtgCard | null }>(query, { slug });
+  const data = await getGraphQLClient().request<{ card: GqlMtgCard | null }>(query, { slug, cmc });
   return data.card != null ? toCardResource(data.card) : null;
 }
 

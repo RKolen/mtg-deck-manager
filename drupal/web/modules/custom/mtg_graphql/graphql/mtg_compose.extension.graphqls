@@ -11,7 +11,8 @@ extend type Query {
     tokens: Boolean
   ): CardPage!
 
-  card(slug: String!): MtgCard
+  "Looks up a card by slug; cmc tells apart titles that slug alike."
+  card(slug: String!, cmc: Float): MtgCard
 
   cardsByName(name: String!, contains: Boolean, set: String): [MtgCard!]!
 

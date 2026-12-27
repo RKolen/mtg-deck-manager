@@ -25,6 +25,11 @@ export const COMMANDER_SLOT = 'commander';
 /** Sentinel slot id for the deck-level partner (second commander) printing. */
 export const PARTNER_SLOT = 'partner';
 
+/** Builds /collection/card/:slug; the mana value tells apart equal slugs. */
+export function collectionCardPath(title: string, cmc?: number | null): string {
+  return `/collection/card/${slugify(title)}${cmc != null ? `?cmc=${cmc}` : ''}`;
+}
+
 /** Builds /cards/:slug with optional printing / deck-slot context. */
 export function cardPrintingsPath(
   title: string,
@@ -34,9 +39,14 @@ export function cardPrintingsPath(
     slotId?: string;
     from?: string;
     foil?: boolean;
+    /** Mana value; tells apart titles that slug alike. */
+    cmc?: number | null;
   },
 ): string {
   const params = new URLSearchParams();
+  if (opts?.cmc != null) {
+    params.set('cmc', String(opts.cmc));
+  }
   if (opts?.printing != null && opts.printing !== '') {
     params.set('printing', opts.printing);
   }

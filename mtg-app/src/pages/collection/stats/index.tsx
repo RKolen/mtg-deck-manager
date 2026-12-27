@@ -17,7 +17,7 @@ import { formatUnixTime } from '../../../utils/priceRefresh';
 import { useTheme } from '../../../context/ThemeContext';
 import { Panel, Stat } from '../../../components/design/Panel';
 import { formatPrice, formatPriceChange, priceSourceLabel, type Currency } from '../../../utils/prices';
-import { slugify } from '../../../utils/slugify';
+import { cardPrintingsPath, slugify } from '../../../utils/slugify';
 import {
   bandLabel,
   completion,
@@ -60,7 +60,7 @@ const MoverTable: React.FC<{
             return (
               <tr key={`${m.card.id}-${m.foil}`} style={{ borderBottom: '1px solid var(--line)' }}>
                 <td style={{ ...cell, whiteSpace: 'normal' }}>
-                  <Link href={`/cards/${slugify(a.title)}`} style={link}>{a.title}</Link>{' '}
+                  <Link href={cardPrintingsPath(a.title, { cmc: a.field_cmc })} style={link}>{a.title}</Link>{' '}
                   <span className="dim">{a.field_set_code.toUpperCase()}</span>
                   {m.foil && <span style={{ color: 'var(--accent)', marginLeft: 6 }}>foil</span>}
                 </td>

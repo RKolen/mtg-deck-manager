@@ -589,7 +589,7 @@ const DeckEditor: React.FC<EditorProps> = ({
     slotId: string,
     foilMutation: { isPending: boolean; mutate: (foil: boolean) => void },
   ): React.ReactNode {
-    const href = cardPrintingsPath(card.title, { printing: card.id, deckId, slotId, from: deckSlug, foil });
+    const href = cardPrintingsPath(card.title, { printing: card.id, cmc: card.field_cmc, deckId, slotId, from: deckSlug, foil });
     return (
       <div>
         <Link href={href}>
@@ -1062,6 +1062,7 @@ const DeckEditor: React.FC<EditorProps> = ({
           <Link
             href={cardPrintingsPath(dc.card.title, {
               printing: dc.card.id,
+              cmc: dc.card.field_cmc,
               deckId,
               slotId: dc.id,
               from: deckSlug,
@@ -1495,6 +1496,7 @@ const DeckEditor: React.FC<EditorProps> = ({
                     <Link
                       href={cardPrintingsPath(commander.title, {
                         printing: commander.id,
+                        cmc: commander.field_cmc,
                         deckId,
                         slotId: COMMANDER_SLOT,
                         from: deckSlug,
@@ -1560,6 +1562,7 @@ const DeckEditor: React.FC<EditorProps> = ({
                         <Link
                           href={cardPrintingsPath(partner.title, {
                             printing: partner.id,
+                            cmc: partner.field_cmc,
                             deckId,
                             slotId: PARTNER_SLOT,
                             from: deckSlug,
@@ -1692,6 +1695,7 @@ const DeckEditor: React.FC<EditorProps> = ({
             <Link
               href={cardPrintingsPath(selectedSlot.card.title, {
                 printing: selectedSlot.card.id,
+                cmc: selectedSlot.card.field_cmc,
                 deckId,
                 slotId: selectedSlot.id,
                 from: deckSlug,
@@ -1708,6 +1712,7 @@ const DeckEditor: React.FC<EditorProps> = ({
               <Link
                 href={cardPrintingsPath(selectedSlot.card.title, {
                   printing: selectedSlot.card.id,
+                  cmc: selectedSlot.card.field_cmc,
                   deckId,
                   slotId: selectedSlot.id,
                   from: deckSlug,
@@ -1764,6 +1769,7 @@ const DeckEditor: React.FC<EditorProps> = ({
               <Link
                 href={cardPrintingsPath(selectedSlot.card.title, {
                   printing: selectedSlot.card.id,
+                  cmc: selectedSlot.card.field_cmc,
                   deckId,
                   slotId: selectedSlot.id,
                   from: deckSlug,

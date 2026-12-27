@@ -22,7 +22,7 @@ import {
   useCardFaceSwitch,
 } from '../../../components/CardFaceSwitcher';
 import { getOracleText } from '../../../utils/deckAnalysis';
-import { slugify } from '../../../utils/slugify';
+import { cardPrintingsPath } from '../../../utils/slugify';
 import { formatPrice, priceFor } from '../../../utils/prices';
 import { useTheme } from '../../../context/ThemeContext';
 
@@ -30,11 +30,14 @@ const CollectionCardPage: React.FC = () => {
   const router = useRouter();
   const { currency } = useTheme();
   const slug = typeof router.query.id === 'string' ? router.query.id : '';
+  // Mana value from the link; tells apart titles that slug alike.
+  const cmcParam = typeof router.query.cmc === 'string' ? Number(router.query.cmc) : NaN;
+  const cmc = Number.isFinite(cmcParam) ? cmcParam : null;
   const qc = useQueryClient();
 
   const { data: card, isLoading: cardLoading } = useQuery({
-    queryKey: ['card', slug],
-    queryFn: () => fetchCardBySlug(slug),
+    queryKey: ['card', slug, cmc],
+    queryFn: () => fetchCardBySlug(slug, cmc),
     enabled: router.isReady && slug !== '',
   });
 
@@ -112,7 +115,7 @@ const CollectionCardPage: React.FC = () => {
           Back to collection
         </Link>
         <Link
-          href={`/cards/${slugify(a.title)}${card.id ? `?printing=${card.id}` : ''}`}
+          href={cardPrintingsPath(a.title, { printing: card.id, cmc: a.field_cmc })}
           style={{ color: 'var(--accent)' }}
         >
           All printings

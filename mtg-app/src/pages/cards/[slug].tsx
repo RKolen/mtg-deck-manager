@@ -53,6 +53,9 @@ const CardPage: React.FC = () => {
   const deckId = typeof router.query.deck === 'string' ? router.query.deck : '';
   const slotId = typeof router.query.slot === 'string' ? router.query.slot : '';
   const fromSlug = typeof router.query.from === 'string' ? router.query.from : '';
+  // Mana value from the link; tells apart titles that slug alike.
+  const cmcParam = typeof router.query.cmc === 'string' ? Number(router.query.cmc) : NaN;
+  const cmc = Number.isFinite(cmcParam) ? cmcParam : null;
   const deckIsFoil = router.query.foil === '1' || router.query.foil === 'true';
   const isPartnerSlot = slotId === PARTNER_SLOT;
   const isCommanderSlot = slotId === COMMANDER_SLOT || isPartnerSlot;
@@ -63,9 +66,9 @@ const CardPage: React.FC = () => {
   const [printingFilter, setPrintingFilter] = useState(EMPTY_PRINTING_FILTER);
 
   const { data: card, isLoading, isError } = useQuery({
-    queryKey: ['card', slug, highlightId],
+    queryKey: ['card', slug, cmc, highlightId],
     queryFn: async () => {
-      const bySlug = await fetchCardBySlug(slug);
+      const bySlug = await fetchCardBySlug(slug, cmc);
       if (bySlug != null) {
         return bySlug;
       }
@@ -150,6 +153,7 @@ const CardPage: React.FC = () => {
       await router.replace(
         cardPrintingsPath(nextTitle, {
           printing: vars.nextId,
+          cmc: pending?.attributes.field_cmc ?? card?.attributes.field_cmc,
           deckId,
           slotId,
           from: fromSlug,
@@ -167,6 +171,7 @@ const CardPage: React.FC = () => {
   function keepDeckContext(printingId: string): string {
     return cardPrintingsPath(title !== '' ? title : slug, {
       printing: printingId,
+      cmc: card?.attributes.field_cmc ?? cmc,
       deckId: fromDeck ? deckId : undefined,
       slotId: fromDeck ? slotId : undefined,
       from: fromDeck ? fromSlug : undefined,

@@ -520,6 +520,7 @@ final class MtgGraphqlResolverRegistration {
     $registry->addFieldResolver('Query', 'card',
       $builder->callback(function ($value, array $args): ?NodeInterface {
         $slug = (string) $args['slug'];
+        $cmc = isset($args['cmc']) ? (float) $args['cmc'] : NULL;
         $storage = \Drupal::entityTypeManager()->getStorage('node');
 
         // Allow lookup by printing UUID (used when slug resolution fails).
@@ -560,10 +561,20 @@ final class MtgGraphqlResolverRegistration {
             ->range(0, $limit)
             ->execute();
 
+          // Different titles can share a slug ("Glimpse the Unthinkable" and
+          // "Glimpse, the Unthinkable"), so the mana value has to match too.
+          $fallback = NULL;
           foreach ($storage->loadMultiple($ids) as $node) {
-            if (self::slugify($node->getTitle()) === $slug) {
+            if (self::slugify($node->getTitle()) !== $slug) {
+              continue;
+            }
+            if ($cmc === NULL || (float) $node->get('field_cmc')->value === $cmc) {
               return $node;
             }
+            $fallback ??= $node;
+          }
+          if ($fallback !== NULL) {
+            return $fallback;
           }
         }
         return NULL;

@@ -18,6 +18,7 @@ interface TopEntry {
   title: string;
   setCode: string;
   printingId: string | null;
+  cmc: number | undefined;
   foil: boolean;
   price: number;
   copies: number;
@@ -59,6 +60,7 @@ const TopCollectionCards: React.FC<TopCollectionCardsProps> = ({ rows, currency,
           title: a.field_card_title ?? '',
           setCode: (a.field_set_code ?? '').toUpperCase(),
           printingId: collectionPrintingId(cc),
+          cmc: a.field_cmc,
           foil,
           price,
           copies,
@@ -79,7 +81,7 @@ const TopCollectionCards: React.FC<TopCollectionCardsProps> = ({ rows, currency,
         {top.map(e => (
           <li key={e.key} style={{ marginBottom: '0.4rem' }}>
             <Link
-              href={cardPrintingsPath(e.title, { printing: e.printingId ?? undefined, foil: e.foil || undefined })}
+              href={cardPrintingsPath(e.title, { printing: e.printingId ?? undefined, cmc: e.cmc, foil: e.foil || undefined })}
               style={{ color: 'var(--ink)' }}
             >
               {e.title}
